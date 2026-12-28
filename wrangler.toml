@@ -1,0 +1,7 @@
+
+name = "solana-launchpad-api"
+main = "worker/index.js"
+compatibility_date = "2026-12-29"
+
+[vars]
+APP_NAME = "Solana Launchpad"
