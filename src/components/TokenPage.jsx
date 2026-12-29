@@ -166,7 +166,11 @@ async function getPumpCurve(mint) {
     const remaining = Number(realTokenReserves);
     const initial = Number(initialRealTokenReserves);
 
-    if (Number.isFinite(remaining) && Number.isFinite(initial) && initial > 0) {
+    if (
+      Number.isFinite(remaining) &&
+      Number.isFinite(initial) &&
+      initial > 0
+    ) {
       progress = Math.max(
         0,
         Math.min(100, ((initial - remaining) / initial) * 100)
@@ -355,6 +359,7 @@ export default function TokenPage({ token, onBack }) {
 
       <div className="token-page-layout">
         <div className="token-main-column">
+
           <section className="token-overview-card">
             <div className="token-overview-heading">
               <div className="token-large-avatar">
@@ -375,40 +380,64 @@ export default function TokenPage({ token, onBack }) {
               <div className="token-heading-info">
                 <h1>{current.name || "Unknown token"}</h1>
                 <p>${current.symbol || "TOKEN"}</p>
+                <span className="token-header-mint">
+                  {shortenAddress(mint)}
+                </span>
               </div>
-            </div>
 
-            <div className="token-mint-row">
-              <span>Contract address</span>
-
-              <button onClick={copyMint} disabled={!mint}>
-                {shortenAddress(mint)}
-                {copied ? " Copied" : <Copy size={14} />}
+              <button
+                className="token-copy-button"
+                onClick={copyMint}
+                disabled={!mint}
+                type="button"
+                aria-label="Copy contract address"
+              >
+                {copied ? (
+                  <CheckCircle2 size={17} />
+                ) : (
+                  <Copy size={17} />
+                )}
               </button>
             </div>
 
-            <div className="token-live-price">
-              <strong>{formatUSD(current.price)}</strong>
+            <div className="token-price-panel">
+              <div>
+                <span className="token-price-label">
+                  Current price
+                </span>
+                <strong>{formatUSD(current.price)}</strong>
+              </div>
 
-              <span className={isPositive ? "positive" : "negative"}>
-                {formatChange(priceChange)} (24h)
+              <span
+                className={`token-price-change ${
+                  isPositive ? "positive" : "negative"
+                }`}
+              >
+                {formatChange(priceChange)}
+                <small>24h</small>
               </span>
             </div>
 
             <div className="token-stat-grid">
               <div className="token-stat">
                 <span>Market cap</span>
-                <strong>{formatCompactUSD(current.marketCap)}</strong>
+                <strong>
+                  {formatCompactUSD(current.marketCap)}
+                </strong>
               </div>
 
               <div className="token-stat">
                 <span>24h volume</span>
-                <strong>{formatCompactUSD(current.volume)}</strong>
+                <strong>
+                  {formatCompactUSD(current.volume)}
+                </strong>
               </div>
 
               <div className="token-stat">
                 <span>Liquidity</span>
-                <strong>{formatCompactUSD(current.liquidity)}</strong>
+                <strong>
+                  {formatCompactUSD(current.liquidity)}
+                </strong>
               </div>
 
               <div className="token-stat">
@@ -421,7 +450,9 @@ export default function TokenPage({ token, onBack }) {
 
             <div className="token-market-refresh">
               <span>
-                {refreshing ? "Refreshing market data..." : "Market data"}
+                {refreshing
+                  ? "Refreshing market data..."
+                  : "Live market data"}
               </span>
 
               <button
