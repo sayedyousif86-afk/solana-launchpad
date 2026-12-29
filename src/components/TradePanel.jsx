@@ -1,5 +1,5 @@
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import {
   ExternalLink,
   Loader2,
@@ -12,14 +12,35 @@ import {
 import { useWallet } from "@solana/wallet-adapter-react";
 import useTrading from "../hooks/useTrading";
 
+const PLATFORM_FEE_BPS = 45;
+const PLATFORM_FEE_PERCENT = PLATFORM_FEE_BPS / 100;
+const PLATFORM_TREASURY =
+  "FrJz8aMQtC3NhVXghz7tsbbauTiM2ocWLb7PiwwCHhLn";
+
+// Sell fee collection is not yet safely implemented in trading.js.
+const SELL_TRADING_ENABLED = false;
+
+function formatSol(value) {
+  if (!Number.isFinite(value)) return "0.000000";
+  return value.toFixed(6);
+}
+
 function getReadableError(error) {
   const message = error?.message || "";
 
-  if (/insufficient funds|insufficient lamports|not enough sol|insufficient balance/i.test(message)) {
-    return "Insufficient SOL. Add enough SOL to cover the trade, network fees and any required account costs.";
+  if (
+    /insufficient funds|insufficient lamports|not enough sol|insufficient balance/i.test(
+      message
+    )
+  ) {
+    return "Insufficient SOL. Add enough SOL to cover the trade, platform fee, network fees and any required account costs.";
   }
 
-  if (/user rejected|user declined|rejected the request/i.test(message)) {
+  if (
+    /user rejected|user declined|rejected the request/i.test(
+      message
+    )
+  ) {
     return "Transaction was cancelled in your wallet.";
   }
 
@@ -30,7 +51,10 @@ function getReadableError(error) {
   return message || "The transaction could not be completed.";
 }
 
-export default function TradePanel({ mint, graduated = false }) {
+export default function TradePanel({
+  mint,
+  graduated = false,
+}) {
   const [action, setAction] = useState("buy");
   const [amount, setAmount] = useState("");
   const [slippage, setSlippage] = useState("10");
@@ -48,7 +72,36 @@ export default function TradePanel({ mint, graduated = false }) {
   } = useTrading();
 
   const isBuy = action === "buy";
-  const isPercentage = /^\d{1,3}(?:\.\d{1,2})?%$/.test(amount);
+  const isPercentage =
+    /^\d{1,3}(?:\.\d{1,2})?%$/.test(amount);
+
+  const numericAmount = Number(amount);
+
+  const estimatedPlatformFee = useMemo(() => {
+    if (!isBuy || !amount || isPercentage) return 0;
+
+    if (
+      !Number.isFinite(numericAmount) ||
+      numericAmount <= 0
+    ) {
+      return 0;
+    }
+
+    // Match the lamport rounding used by trading.js.
+    const amountLamports = BigInt(
+      Math.ceil(numericAmount * 1_000_000_000)
+    );
+
+    const feeLamports =
+      (amountLamports * BigInt(PLATFORM_FEE_BPS) + 9999n) /
+      10000n;
+
+    return Number(feeLamports) / 1_000_000_000;
+  }, [amount, isBuy, isPercentage, numericAmount]);
+
+  const estimatedTotal = isBuy
+    ? numericAmount + estimatedPlatformFee
+    : 0;
 
   async function handleTrade(event) {
     event.preventDefault();
@@ -70,11 +123,21 @@ export default function TradePanel({ mint, graduated = false }) {
       return;
     }
 
+    if (!isBuy && !SELL_TRADING_ENABLED) {
+      setMessage(
+        "Sell trading is temporarily unavailable while secure collection of the platform fee is being completed."
+      );
+      setTradeStatus("error");
+      return;
+    }
+
     const numericSlippage = Number(slippage);
-    const numericAmount = Number(amount);
 
     if (isBuy || !isPercentage) {
-      if (!Number.isFinite(numericAmount) || numericAmount <= 0) {
+      if (
+        !Number.isFinite(numericAmount) ||
+        numericAmount <= 0
+      ) {
         setMessage("Enter a valid amount greater than zero.");
         setTradeStatus("error");
         return;
@@ -149,7 +212,6 @@ export default function TradePanel({ mint, graduated = false }) {
 
   return (
     <section className="trade-panel">
-
       <div className="trade-panel-header">
         <div>
           <h2>Trade token</h2>
@@ -159,6 +221,7 @@ export default function TradePanel({ mint, graduated = false }) {
               : "Swap directly on Solana"}
           </p>
         </div>
+
         <ArrowDownUp size={20} />
       </div>
 
@@ -193,7 +256,6 @@ export default function TradePanel({ mint, graduated = false }) {
       </div>
 
       <form onSubmit={handleTrade} className="trade-form">
-
         <div className="trade-field-heading">
           <label htmlFor="trade-amount">
             {isBuy ? "You pay" : "Amount to sell"}
@@ -225,13 +287,70 @@ export default function TradePanel({ mint, graduated = false }) {
               <button
                 key={percentage}
                 type="button"
-                className={amount === `${percentage}%` ? "active" : ""}
+                className={
+                  amount === `${percentage}%` ? "active" : ""
+                }
                 onClick={() => choosePercentage(percentage)}
                 disabled={loading}
               >
                 {percentage}%
               </button>
             ))}
+          </div>
+        )}
+
+        {isBuy && (
+          <div className="trade-fee-breakdown">
+            <div className="trade-fee-row">
+              <span>Trade amount</span>
+              <strong>
+                {formatSol(
+                  Number.isFinite(numericAmount)
+                    ? numericAmount
+                    : 0
+                )}{" "}
+                SOL
+              </strong>
+            </div>
+
+            <div className="trade-fee-row">
+              <span>
+                PumpingHub platform fee ({PLATFORM_FEE_PERCENT}%)
+              </span>
+              <strong>
+                {formatSol(estimatedPlatformFee)} SOL
+              </strong>
+            </div>
+
+            <div className="trade-fee-row trade-fee-total">
+              <span>Estimated total</span>
+              <strong>
+                {formatSol(
+                  Number.isFinite(estimatedTotal)
+                    ? estimatedTotal
+                    : 0
+                )}{" "}
+                SOL
+              </strong>
+            </div>
+
+            <p className="trade-fee-note">
+              The platform fee is included as a separate SOL
+              transfer to the PumpingHub treasury in your buy
+              transaction. Network fees and any third-party
+              trading fees are separate.
+            </p>
+          </div>
+        )}
+
+        {!isBuy && (
+          <div className="trade-message pending" role="status">
+            <AlertCircle size={17} />
+            <span>
+              Sell trading is temporarily unavailable while
+              secure, transaction-based platform fee collection
+              is being implemented.
+            </span>
           </div>
         )}
 
@@ -256,19 +375,34 @@ export default function TradePanel({ mint, graduated = false }) {
           <option value="50">50%</option>
         </select>
 
-        <div className={`trade-wallet-status ${connected ? "connected" : "disconnected"}`}>
+        <div
+          className={`trade-wallet-status ${
+            connected ? "connected" : "disconnected"
+          }`}
+        >
           <Wallet size={17} />
           <span>
             {connected
-              ? `Wallet connected: ${publicKey.toBase58().slice(0, 5)}...${publicKey.toBase58().slice(-5)}`
+              ? `Wallet connected: ${publicKey
+                  .toBase58()
+                  .slice(0, 5)}...${publicKey
+                  .toBase58()
+                  .slice(-5)}`
               : "Wallet not connected"}
           </span>
         </div>
 
         <button
           type="submit"
-          className={`trade-submit-button ${isBuy ? "buy-button" : "sell-button"}`}
-          disabled={loading || !mint || !connected}
+          className={`trade-submit-button ${
+            isBuy ? "buy-button" : "sell-button"
+          }`}
+          disabled={
+            loading ||
+            !mint ||
+            !connected ||
+            (!isBuy && !SELL_TRADING_ENABLED)
+          }
         >
           {loading ? (
             <>
@@ -277,18 +411,28 @@ export default function TradePanel({ mint, graduated = false }) {
             </>
           ) : !connected ? (
             "Connect wallet to trade"
+          ) : !isBuy && !SELL_TRADING_ENABLED ? (
+            "Sell temporarily unavailable"
           ) : (
             `${isBuy ? "Buy" : "Sell"} token`
           )}
         </button>
-
       </form>
 
       {message && (
-        <div className={`trade-message ${tradeStatus}`} role="status">
-          {tradeStatus === "success" && <CheckCircle2 size={17} />}
-          {tradeStatus === "pending" && <Clock3 size={17} />}
-          {tradeStatus === "error" && <AlertCircle size={17} />}
+        <div
+          className={`trade-message ${tradeStatus}`}
+          role="status"
+        >
+          {tradeStatus === "success" && (
+            <CheckCircle2 size={17} />
+          )}
+          {tradeStatus === "pending" && (
+            <Clock3 size={17} />
+          )}
+          {tradeStatus === "error" && (
+            <AlertCircle size={17} />
+          )}
           <span>{message}</span>
         </div>
       )}
@@ -313,11 +457,12 @@ export default function TradePanel({ mint, graduated = false }) {
       )}
 
       <p className="trade-disclaimer">
-        Review every transaction in your wallet before approving it.
-        Trading involves risk, and slippage may affect the final price.
-        Never retry a pending transaction until you have checked its status.
+        Review every transaction in your wallet before approving
+        it. The platform fee is 0.45% on buys. Network and
+        third-party fees may apply separately. Trading involves
+        risk, and slippage may affect the final price. Never retry
+        a pending transaction until you have checked its status.
       </p>
-
     </section>
   );
 }
