@@ -17,6 +17,8 @@ const ALLOWED_POOLS = new Set([
 
 const MAX_JSON_SIZE = 64 * 1024;
 const MAX_TRANSACTION_SIZE = 10000;
+const MAX_IMAGE_SIZE = 5 * 1024 * 1024;
+const MAX_UPLOAD_SIZE = 6 * 1024 * 1024;
 
 function isValidPublicKey(value) {
   return (
@@ -174,17 +176,263 @@ function isValidMetadataUri(value) {
   }
 }
 
-async function uploadTokenMetadata(headers) {
-  return json(
-    {
-      success: false,
-      code: "TOKEN_STORAGE_UNAVAILABLE",
-      error:
-        "Token image and metadata hosting is not configured. No image was uploaded. A permanent metadata URL is required before token creation.",
-    },
-    503,
-    headers
+function validOptionalUrl(value) {
+  if (!value) return null;
+
+  if (typeof value !== "string" || value.length > 500) {
+    throw new Error("INVALID_SOCIAL_URL");
+  }
+
+  try {
+    const url = new URL(value);
+
+    if (url.protocol !== "https:") {
+      throw new Error("INVALID_SOCIAL_URL");
+    }
+
+    return url.toString();
+  } catch {
+    throw new Error("INVALID_SOCIAL_URL");
+  }
+}
+
+function assetResponse(object) {
+  const headers = new Headers({
+    "Cache-Control": "public, max-age=31536000, immutable",
+    "Access-Control-Allow-Origin": "*",
+    "X-Content-Type-Options": "nosniff",
+    "Cross-Origin-Resource-Policy": "cross-origin",
+  });
+
+  object.writeHttpMetadata(headers);
+
+  headers.set(
+    "Content-Type",
+    object.httpMetadata?.contentType ||
+      "application/octet-stream"
   );
+
+  if (object.httpEtag) {
+    headers.set("ETag", object.httpEtag);
+  }
+
+  return new Response(object.body, {
+    status: 200,
+    headers,
+  });
+}
+
+async function getTokenAsset(url, env) {
+  if (!env.TOKEN_ASSETS) {
+    return new Response("Storage unavailable.", {
+      status: 503,
+    });
+  }
+
+  const key = url.pathname.slice("/token-assets/".length);
+
+  // Only allow generated UUID filenames.
+  if (
+    !/^[0-9a-f-]{36}\.(png|jpg|webp|json)$/.test(key)
+  ) {
+    return new Response("Not found.", { status: 404 });
+  }
+
+  const object = await env.TOKEN_ASSETS.get(key);
+
+  if (!object) {
+    return new Response("Not found.", { status: 404 });
+  }
+
+  return assetResponse(object);
+}
+
+async function uploadTokenMetadata(request, env, headers) {
+  if (!env.TOKEN_ASSETS) {
+    return json(
+      {
+        success: false,
+        error: "R2 storage binding TOKEN_ASSETS is missing.",
+      },
+      503,
+      headers
+    );
+  }
+
+  const contentLength = Number(
+    request.headers.get("Content-Length") || 0
+  );
+
+  if (contentLength > MAX_UPLOAD_SIZE) {
+    return json(
+      { error: "Upload exceeds the 5 MB image limit." },
+      413,
+      headers
+    );
+  }
+
+  let form;
+
+  try {
+    form = await request.formData();
+  } catch {
+    return json(
+      { error: "Invalid multipart upload." },
+      400,
+      headers
+    );
+  }
+
+  const file = form.get("image");
+  const name = String(form.get("name") || "").trim();
+  const symbol = String(form.get("symbol") || "").trim();
+  const description = String(
+    form.get("description") || ""
+  ).trim();
+
+  if (
+    !file ||
+    typeof file.arrayBuffer !== "function" ||
+    typeof file.size !== "number"
+  ) {
+    return json(
+      { error: "A token image is required." },
+      400,
+      headers
+    );
+  }
+
+  if (file.size <= 0 || file.size > MAX_IMAGE_SIZE) {
+    return json(
+      { error: "Image must be between 1 byte and 5 MB." },
+      413,
+      headers
+    );
+  }
+
+  const imageTypes = {
+    "image/png": "png",
+    "image/jpeg": "jpg",
+    "image/webp": "webp",
+  };
+
+  const extension = imageTypes[file.type];
+
+  if (!extension) {
+    return json(
+      { error: "Only PNG, JPEG and WEBP images are allowed." },
+      400,
+      headers
+    );
+  }
+
+  if (!name || name.length > 32) {
+    return json(
+      { error: "Token name must be between 1 and 32 characters." },
+      400,
+      headers
+    );
+  }
+
+  if (!/^[A-Z0-9]{1,10}$/.test(symbol)) {
+    return json(
+      { error: "Symbol must be 1–10 uppercase letters or numbers." },
+      400,
+      headers
+    );
+  }
+
+  if (description.length > 500) {
+    return json(
+      { error: "Description cannot exceed 500 characters." },
+      400,
+      headers
+    );
+  }
+
+  let website;
+  let twitter;
+  let telegram;
+
+  try {
+    website = validOptionalUrl(form.get("website"));
+    twitter = validOptionalUrl(form.get("twitter"));
+    telegram = validOptionalUrl(form.get("telegram"));
+  } catch {
+    return json(
+      { error: "Social links must be valid HTTPS URLs." },
+      400,
+      headers
+    );
+  }
+
+  const id = crypto.randomUUID();
+  const imageKey = `${id}.${extension}`;
+  const metadataKey = `${id}.json`;
+
+  const imageUrl =
+    `${APP_ORIGIN}/token-assets/${imageKey}`;
+
+  const metadataUrl =
+    `${APP_ORIGIN}/token-assets/${metadataKey}`;
+
+  const metadata = {
+    name,
+    symbol,
+    description,
+    image: imageUrl,
+    ...(website || twitter || telegram
+      ? {
+          extensions: {
+            ...(website && { website }),
+            ...(twitter && { twitter }),
+            ...(telegram && { telegram }),
+          },
+        }
+      : {}),
+  };
+
+  try {
+    const imageBuffer = await file.arrayBuffer();
+
+    await env.TOKEN_ASSETS.put(imageKey, imageBuffer, {
+      httpMetadata: {
+        contentType: file.type,
+        cacheControl: "public, max-age=31536000, immutable",
+      },
+    });
+
+    await env.TOKEN_ASSETS.put(
+      metadataKey,
+      JSON.stringify(metadata),
+      {
+        httpMetadata: {
+          contentType: "application/json; charset=utf-8",
+          cacheControl: "public, max-age=31536000, immutable",
+        },
+      }
+    );
+
+    return json(
+      {
+        success: true,
+        imageUrl,
+        uri: metadataUrl,
+        metadata,
+      },
+      200,
+      headers
+    );
+  } catch {
+    return json(
+      {
+        success: false,
+        error: "Could not save token files to R2.",
+      },
+      500,
+      headers
+    );
+  }
 }
 
 async function buildTokenCreation(request, headers) {
@@ -447,8 +695,17 @@ async function buildTrade(request, headers) {
 }
 
 export default {
-  async fetch(request) {
+  async fetch(request, env) {
     const url = new URL(request.url);
+
+    // Public token assets must be readable by metadata indexers too.
+    if (
+      request.method === "GET" &&
+      url.pathname.startsWith("/token-assets/")
+    ) {
+      return getTokenAsset(url, env);
+    }
+
     const origin = request.headers.get("Origin");
     const headers = headersFor(origin);
 
@@ -483,7 +740,9 @@ export default {
           status: "ok",
           service: "Solana Launchpad API",
           trading: "available",
-          tokenImageStorage: "not-configured",
+          tokenImageStorage: env.TOKEN_ASSETS
+            ? "configured"
+            : "not-configured",
         },
         200,
         headers
@@ -499,7 +758,7 @@ export default {
     }
 
     if (url.pathname === "/api/token/metadata") {
-      return uploadTokenMetadata(headers);
+      return uploadTokenMetadata(request, env, headers);
     }
 
     if (url.pathname === "/api/token/build") {
