@@ -247,7 +247,12 @@ function hasTokenImage(token) {
 function Logo() {
   return (
     <div className="brand">
-      <div className="brand-mark">P</div>
+      <div className="brand-mark">
+        <img
+          src="/pumpinghub-logo.png"
+          alt="PumpingHub"
+        />
+      </div>
       <span>PumpingHub</span>
     </div>
   );
@@ -1593,7 +1598,14 @@ export default function App() {
           {renderDiscoveryPage()}
 
           <footer className="app-footer">
-            <span>PumpingHub</span>
+            <div className="footer-brand">
+              <img
+                src="/pumpinghub-logo.png"
+                alt="PumpingHub"
+                className="footer-logo"
+              />
+              <span>PumpingHub</span>
+            </div>
             <span>Built on Solana</span>
             <span>Wallet-first access</span>
           </footer>
