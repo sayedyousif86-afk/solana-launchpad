@@ -20,15 +20,15 @@ const RPC_URL = "https://solana-rpc.publicnode.com";
 const PUMP_PROGRAM_ID =
   "6EF8rrecthR5Dkzon8Nwu78hRvfCKubJ14M5uBEwF6P";
 
-// Standard Pump.fun curve: 793.1 million tokens available for sale.
-// Token amounts use 6 decimals.
-const INITIAL_REAL_TOKEN_RESERVES = 793_100_000_000_000n;
-
 const connection = new Connection(RPC_URL, "confirmed");
 
 const PUMP_CURVE_DISCRIMINATOR = [
   23, 183, 248, 55, 96, 216, 172, 96,
 ];
+
+// Standard Pump.fun initial real token reserves.
+// Amount is stored in base units (6 decimals).
+const INITIAL_REAL_TOKEN_RESERVES = 793_100_000_000_000n;
 
 function shortenAddress(address) {
   if (!address) return "Not available";
@@ -103,7 +103,6 @@ async function getPumpCurve(mint) {
       return null;
     }
 
-    // Only decode accounts owned by the Pump.fun program.
     if (!curveInfo.owner.equals(programId)) {
       return null;
     }
@@ -125,8 +124,6 @@ async function getPumpCurve(mint) {
     const tokenTotalSupply = readU64(curveData, 40);
     const complete = curveData[48] === 1;
 
-    // Progress is based on tokens sold from the initial
-    // sellable curve reserves, not total token supply.
     const soldTokens =
       INITIAL_REAL_TOKEN_RESERVES > realTokenReserves
         ? INITIAL_REAL_TOKEN_RESERVES - realTokenReserves
@@ -469,9 +466,7 @@ export default function TokenPage({
               >
                 <RefreshCw
                   size={15}
-                  className={
-                    refreshing ? "token-spin" : ""
-                  }
+                  className={refreshing ? "token-spin" : ""}
                 />
                 <span>Refresh</span>
               </button>
@@ -518,26 +513,20 @@ export default function TokenPage({
                     <>
                       <CheckCircle2 size={18} />
                       <strong>Graduated</strong>
-                      <span>
-                        Bonding curve completed
-                      </span>
+                      <span>Bonding curve completed</span>
                     </>
                   ) : (
                     <>
                       <Activity size={18} />
                       <strong>Bonding curve active</strong>
-                      <span>
-                        Trading on the launch curve
-                      </span>
+                      <span>Trading on the launch curve</span>
                     </>
                   )}
                 </div>
 
                 <div className="token-curve-progress-header">
                   <span>Graduation progress</span>
-                  <strong>
-                    {curve.progress.toFixed(2)}%
-                  </strong>
+                  <strong>{curve.progress.toFixed(2)}%</strong>
                 </div>
 
                 <div
@@ -606,8 +595,8 @@ export default function TokenPage({
 
                 {isGraduated && (
                   <div className="token-graduated-message">
-                    This token's bonding curve is complete.
-                    Check its market pair for post-graduation trading.
+                    The bonding curve is complete. Trading may
+                    continue through the migrated market.
                   </div>
                 )}
 
@@ -615,8 +604,8 @@ export default function TokenPage({
             ) : (
               <div className="token-empty-state">
                 Bonding curve information unavailable.
-                This token may not have been launched through
-                the standard Pump.fun bonding-curve program.
+                This token may not use the standard Pump.fun
+                bonding-curve program.
               </div>
             )}
 
@@ -718,9 +707,7 @@ export default function TokenPage({
                       <strong>
                         {shortenAddress(item.signature)}
                       </strong>
-                      <span>
-                        {formatDate(item.blockTime)}
-                      </span>
+                      <span>{formatDate(item.blockTime)}</span>
                     </div>
 
                     <ExternalLink size={15} />
@@ -739,7 +726,10 @@ export default function TokenPage({
         </main>
 
         <aside className="token-trade-column">
-          <TradePanel mint={mint} />
+          <TradePanel
+            mint={mint}
+            graduated={isGraduated}
+          />
         </aside>
 
       </div>
