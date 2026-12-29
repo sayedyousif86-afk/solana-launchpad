@@ -9,7 +9,28 @@ import {
   Clock3,
   Wallet,
 } from "lucide-react";
+import { useConnection, useWallet } from "@solana/wallet-adapter-react";
 import useTrading from "../hooks/useTrading";
+
+const SOL_RESERVE = 0.005;
+
+function getReadableError(error) {
+  const message = error?.message || "";
+
+  if (
+    /insufficient funds|insufficient lamports|not enough sol|insufficient balance/i.test(
+      message
+    )
+  ) {
+    return "Insufficient SOL. Add enough SOL to cover your purchase, network fees and account costs.";
+  }
+
+  if (/user rejected|user declined|rejected the request/i.test(message)) {
+    return "Transaction was cancelled in your wallet.";
+  }
+
+  return message || "The transaction could not be completed.";
+}
 
 export default function TradePanel({ mint }) {
   const [action, setAction] = useState("buy");
@@ -17,6 +38,9 @@ export default function TradePanel({ mint }) {
   const [slippage, setSlippage] = useState("10");
   const [message, setMessage] = useState("");
   const [tradeStatus, setTradeStatus] = useState("");
+
+  const { connection } = useConnection();
+  const { publicKey } = useWallet();
 
   const {
     trade,
@@ -31,10 +55,12 @@ export default function TradePanel({ mint }) {
   async function handleTrade(event) {
     event.preventDefault();
 
+    if (loading) return;
+
     setMessage("");
     setTradeStatus("");
 
-    if (!connected) {
+    if (!connected || !publicKey) {
       setMessage("Connect your Solana wallet first.");
       setTradeStatus("error");
       return;
@@ -66,6 +92,24 @@ export default function TradePanel({ mint }) {
     }
 
     try {
+      if (isBuy) {
+        const balance = await connection.getBalance(publicKey);
+        const requiredLamports =
+          (numericAmount + SOL_RESERVE) * 1_000_000_000;
+
+        if (balance < requiredLamports) {
+          const availableSOL = balance / 1_000_000_000;
+
+          setMessage(
+            `Insufficient SOL. Your balance is ${availableSOL.toFixed(5)} SOL. You need approximately ${(
+              numericAmount + SOL_RESERVE
+            ).toFixed(5)} SOL or more.`
+          );
+          setTradeStatus("error");
+          return;
+        }
+      }
+
       const result = await trade({
         mint,
         action,
@@ -83,16 +127,22 @@ export default function TradePanel({ mint }) {
       } else {
         setMessage(
           result?.message ||
-            "Transaction submitted, but confirmation has not been verified. Check the transaction status before retrying."
+            "Transaction submitted, but confirmation has not been verified. Check Solscan before retrying."
         );
         setTradeStatus("pending");
       }
     } catch (err) {
-      setMessage(
-        err?.message || "The transaction could not be completed."
-      );
+      setMessage(getReadableError(err));
       setTradeStatus("error");
     }
+  }
+
+  function changeAction(nextAction) {
+    if (loading) return;
+
+    setAction(nextAction);
+    setMessage("");
+    setTradeStatus("");
   }
 
   return (
@@ -109,11 +159,7 @@ export default function TradePanel({ mint }) {
         <button
           type="button"
           className={isBuy ? "active buy-tab" : "buy-tab"}
-          onClick={() => {
-            setAction("buy");
-            setMessage("");
-            setTradeStatus("");
-          }}
+          onClick={() => changeAction("buy")}
           disabled={loading}
         >
           Buy
@@ -122,11 +168,7 @@ export default function TradePanel({ mint }) {
         <button
           type="button"
           className={!isBuy ? "active sell-tab" : "sell-tab"}
-          onClick={() => {
-            setAction("sell");
-            setMessage("");
-            setTradeStatus("");
-          }}
+          onClick={() => changeAction("sell")}
           disabled={loading}
         >
           Sell
@@ -179,12 +221,25 @@ export default function TradePanel({ mint }) {
           <option value="20">20%</option>
         </select>
 
+        <div
+          className={`trade-wallet-status ${
+            connected ? "connected" : "disconnected"
+          }`}
+        >
+          <Wallet size={16} />
+          <span>
+            {connected
+              ? "Wallet connected"
+              : "Connect your wallet to start trading."}
+          </span>
+        </div>
+
         <button
           type="submit"
           className={`trade-submit-button ${
             isBuy ? "buy-button" : "sell-button"
           }`}
-          disabled={loading || !mint}
+          disabled={loading || !mint || !connected}
         >
           {loading ? (
             <>
@@ -196,19 +251,6 @@ export default function TradePanel({ mint }) {
           )}
         </button>
       </form>
-
-      <div
-        className={`trade-wallet-status ${
-          connected ? "connected" : "disconnected"
-        }`}
-      >
-        <Wallet size={16} />
-        <span>
-          {connected
-            ? "Wallet connected"
-            : "Connect your wallet to start trading."}
-        </span>
-      </div>
 
       {message && (
         <div className={`trade-message ${tradeStatus}`} role="status">
@@ -222,7 +264,7 @@ export default function TradePanel({ mint }) {
       {error && !message && (
         <div className="trade-error" role="alert">
           <AlertCircle size={16} />
-          {error}
+          {getReadableError({ message: error })}
         </div>
       )}
 
