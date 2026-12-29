@@ -50,9 +50,7 @@ function hasNumericValue(value) {
 
 function getNumericValue(...values) {
   for (const value of values) {
-    if (value === null || value === undefined || value === "") {
-      continue;
-    }
+    if (value === null || value === undefined || value === "") continue;
 
     if (typeof value === "object") {
       const nested =
@@ -66,15 +64,11 @@ function getNumericValue(...values) {
         const number = Number(nested);
         if (Number.isFinite(number)) return number;
       }
-
       continue;
     }
 
     const number = Number(value);
-
-    if (Number.isFinite(number)) {
-      return number;
-    }
+    if (Number.isFinite(number)) return number;
   }
 
   return null;
@@ -130,7 +124,6 @@ function formatChange(value) {
   if (!hasNumericValue(value)) return "—";
 
   const number = Number(value);
-
   return `${number > 0 ? "+" : ""}${number.toFixed(2)}%`;
 }
 
@@ -186,6 +179,7 @@ function normalizeToken(token, status = "Market data") {
     token.icon ||
     token.info?.imageUrl ||
     token.baseToken?.image ||
+    token.baseToken?.info?.imageUrl ||
     "";
 
   const liquidity = getNumericValue(
@@ -235,6 +229,19 @@ function SectionTitle({ eyebrow, title, description }) {
 }
 
 function TokenAvatar({ token, size = 48 }) {
+  const [imageFailed, setImageFailed] = useState(false);
+
+  const image = token?.image;
+
+  useEffect(() => {
+    setImageFailed(false);
+  }, [image]);
+
+  const initial = (token?.symbol || token?.name || "?")
+    .trim()
+    .slice(0, 1)
+    .toUpperCase();
+
   return (
     <div
       className="token-avatar"
@@ -242,25 +249,38 @@ function TokenAvatar({ token, size = 48 }) {
         width: size,
         height: size,
         minWidth: size,
+        minHeight: size,
+        position: "relative",
         overflow: "hidden",
-        background: "linear-gradient(135deg, #8b6cff, #202433)",
+        display: "grid",
+        placeItems: "center",
+        flexShrink: 0,
+        borderRadius: "50%",
+        background: "linear-gradient(145deg, #263b35, #111a19)",
+        color: "#a7f3d0",
+        fontWeight: 800,
       }}
     >
-      {token.image ? (
+      {image && !imageFailed ? (
         <img
-          src={token.image}
-          alt={token.name}
+          key={image}
+          src={image}
+          alt={`${token?.name || "Token"} logo`}
+          loading="lazy"
+          decoding="async"
+          referrerPolicy="no-referrer"
+          onError={() => setImageFailed(true)}
           style={{
+            position: "absolute",
+            inset: 0,
             width: "100%",
             height: "100%",
             objectFit: "cover",
-          }}
-          onError={(event) => {
-            event.currentTarget.style.display = "none";
+            display: "block",
           }}
         />
       ) : (
-        <span>{(token.symbol || "?").slice(0, 1)}</span>
+        <span style={{ fontSize: size * 0.42 }}>{initial}</span>
       )}
     </div>
   );
@@ -317,7 +337,6 @@ function TokenCard({ token, onSelect }) {
 
       <div className="token-card-footer">
         <span className="token-status">{token.status}</span>
-
         <span className="view-token">
           View token <ArrowUpRight size={14} />
         </span>
@@ -428,14 +447,9 @@ function CreateToken({ walletConnected }) {
 
   function handleImage(event) {
     const file = event.target.files?.[0];
-
     if (!file) return;
 
-    const allowedTypes = [
-      "image/png",
-      "image/jpeg",
-      "image/webp",
-    ];
+    const allowedTypes = ["image/png", "image/jpeg", "image/webp"];
 
     if (!allowedTypes.includes(file.type)) {
       setMessage("Only PNG, JPG and WEBP images are supported.");
@@ -553,7 +567,6 @@ function CreateToken({ walletConnected }) {
           </label>
 
           <div className="form-divider" />
-
           <div className="form-subheading">Social links</div>
 
           <label>
@@ -714,15 +727,8 @@ export default function App() {
     if (search.trim()) return searchedTokens;
     if (activePage === "new") return newTokens;
     if (activePage === "graduating") return [];
-
     return trendingTokens;
-  }, [
-    search,
-    searchedTokens,
-    activePage,
-    newTokens,
-    trendingTokens,
-  ]);
+  }, [search, searchedTokens, activePage, newTokens, trendingTokens]);
 
   function navigate(page) {
     setActivePage(page);
@@ -731,9 +737,7 @@ export default function App() {
   }
 
   function openToken(token) {
-    if (!token?.mint && !token?.address) {
-      return;
-    }
+    if (!token?.mint && !token?.address) return;
 
     setSelectedToken(token);
     setMobileMenu(false);
@@ -822,9 +826,7 @@ export default function App() {
               "Explore the tokens currently appearing in the top boosted feed.",
           };
 
-    const displayTokens = isSearching
-      ? searchedTokens
-      : currentTokens;
+    const displayTokens = isSearching ? searchedTokens : currentTokens;
 
     const isInitialLoading =
       loading && !isSearching && displayTokens.length === 0;
@@ -901,14 +903,10 @@ export default function App() {
                 <h2>All tokens</h2>
                 <p>Market data from available discovery feeds</p>
               </div>
-
               <span>{displayTokens.length} results</span>
             </div>
 
-            <TokenTable
-              tokens={displayTokens}
-              onSelect={openToken}
-            />
+            <TokenTable tokens={displayTokens} onSelect={openToken} />
           </>
         ) : (
           <div className="empty-state">
@@ -939,7 +937,6 @@ export default function App() {
                   <h2>Latest token profiles</h2>
                   <p>Recently updated token profile listings</p>
                 </div>
-
                 <span>{profileTokens.length} results</span>
               </div>
 
@@ -1030,7 +1027,6 @@ export default function App() {
           })}
 
           <div className="sidebar-divider" />
-
           <div className="sidebar-label">NETWORK</div>
 
           <div className="network-card">
@@ -1038,7 +1034,6 @@ export default function App() {
               <span />
               Solana Mainnet
             </div>
-
             <small>Network selection</small>
           </div>
 
@@ -1046,7 +1041,6 @@ export default function App() {
             <div className="sidebar-bottom-icon">
               <ShieldCheck size={18} />
             </div>
-
             <div>
               <strong>Wallet-first</strong>
               <span>Your keys stay with you.</span>
@@ -1057,7 +1051,6 @@ export default function App() {
         <main className="content">
           <div className="network-banner">
             <Activity size={15} />
-
             <span>
               Live discovery data — prices and token information are supplied
               by external market data feeds.
