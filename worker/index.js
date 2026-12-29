@@ -20,50 +20,11 @@ const MAX_TRANSACTION_SIZE = 10000;
 const MAX_IMAGE_SIZE = 5 * 1024 * 1024;
 const MAX_UPLOAD_SIZE = 6 * 1024 * 1024;
 
-const BASE58_ALPHABET =
-  "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
-
 function isValidPublicKey(value) {
   return (
     typeof value === "string" &&
     /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(value)
   );
-}
-
-// Validate a base58-encoded 64-byte Solana keypair secret.
-// This is the generated token mint keypair, NOT the user's wallet secret.
-function isValidMintSecret(value) {
-  if (
-    typeof value !== "string" ||
-    value.length < 80 ||
-    value.length > 100
-  ) {
-    return false;
-  }
-
-  let number = 0n;
-
-  for (const character of value) {
-    const digit = BASE58_ALPHABET.indexOf(character);
-
-    if (digit < 0) return false;
-
-    number = number * 58n + BigInt(digit);
-  }
-
-  let hex = number.toString(16);
-
-  if (hex.length % 2 !== 0) {
-    hex = "0" + hex;
-  }
-
-  const leadingZeros =
-    value.match(/^1*/)?.[0].length || 0;
-
-  const decodedLength =
-    leadingZeros + hex.length / 2;
-
-  return decodedLength === 64;
 }
 
 function headersFor(origin) {
@@ -494,23 +455,23 @@ async function buildTokenCreation(request, headers) {
     );
   }
 
+  // Both values are public addresses.
+  // Never send the mint keypair secret to this Worker.
   if (
     !body ||
     !isValidPublicKey(body.publicKey) ||
-    !isValidMintSecret(body.mint)
+    !isValidPublicKey(body.mint)
   ) {
     return json(
       {
         error:
-          "Invalid wallet address or token mint keypair.",
+          "A valid wallet public key and token mint public address are required.",
       },
       400,
       headers
     );
   }
 
-  // Accept the flat structure sent by App.jsx.
-  // Also support the previous tokenMetadata structure.
   const metadata = body.tokenMetadata || {
     name: body.name,
     symbol: body.symbol,
@@ -536,18 +497,17 @@ async function buildTokenCreation(request, headers) {
     );
   }
 
-  // Zero means no initial buy.
   const amount = Number(body.amount ?? 0);
 
   if (
     !Number.isFinite(amount) ||
-    amount < 0 ||
+    amount <= 0 ||
     amount > 100
   ) {
     return json(
       {
         error:
-          "Initial buy must be between 0 and 100 SOL.",
+          "Initial buy must be greater than 0 and no more than 100 SOL.",
       },
       400,
       headers
@@ -745,7 +705,6 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url);
 
-    // Public token assets must be readable by metadata indexers.
     if (
       request.method === "GET" &&
       url.pathname.startsWith("/token-assets/")
