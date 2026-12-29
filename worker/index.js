@@ -1,9 +1,7 @@
 
-const PUMPPORTAL_LOCAL_URL =
-  "https://pumpportal.fun/api/trade-local";
+const PUMPPORTAL_LOCAL_URL = "https://pumpportal.fun/api/trade-local";
 
-const APP_ORIGIN =
-  "https://solana-launchpad.sayedyousif86.workers.dev";
+const APP_ORIGIN = "https://solana-launchpad.sayedyousif86.workers.dev";
 
 const ALLOWED_POOLS = new Set([
   "pump",
@@ -29,18 +27,18 @@ function isValidPublicKey(value) {
 
 function headersFor(origin) {
   const headers = {
-    "Content-Type": "application/json",
+    "Content-Type": "application/json; charset=utf-8",
     "Cache-Control": "no-store",
     "X-Content-Type-Options": "nosniff",
+    "Referrer-Policy": "no-referrer",
     "Vary": "Origin",
   };
 
   if (origin === APP_ORIGIN) {
     headers["Access-Control-Allow-Origin"] = APP_ORIGIN;
-    headers["Access-Control-Allow-Methods"] =
-      "GET, POST, OPTIONS";
-    headers["Access-Control-Allow-Headers"] =
-      "Content-Type";
+    headers["Access-Control-Allow-Methods"] = "GET, POST, OPTIONS";
+    headers["Access-Control-Allow-Headers"] = "Content-Type";
+    headers["Access-Control-Max-Age"] = "86400";
   }
 
   return headers;
@@ -58,9 +56,7 @@ function encodeBase64(buffer) {
   let binary = "";
 
   for (let i = 0; i < bytes.length; i += 0x8000) {
-    binary += String.fromCharCode(
-      ...bytes.subarray(i, i + 0x8000)
-    );
+    binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
   }
 
   return btoa(binary);
@@ -89,11 +85,7 @@ async function readJson(request) {
 }
 
 function validateTrade(body) {
-  if (
-    !body ||
-    typeof body !== "object" ||
-    Array.isArray(body)
-  ) {
+  if (!body || typeof body !== "object" || Array.isArray(body)) {
     return "Invalid request body.";
   }
 
@@ -107,6 +99,10 @@ function validateTrade(body) {
 
   if (!["buy", "sell"].includes(body.action)) {
     return "Action must be buy or sell.";
+  }
+
+  if (typeof body.denominatedInSol !== "boolean") {
+    return "Invalid trade denomination.";
   }
 
   const percentage =
@@ -132,19 +128,11 @@ function validateTrade(body) {
     return "Amount must be positive.";
   }
 
-  if (typeof body.denominatedInSol !== "boolean") {
-    return "Invalid trade denomination.";
-  }
-
   const slippage = Number(body.slippage ?? 10);
   const priorityFee = Number(body.priorityFee ?? 0.00001);
   const pool = body.pool ?? "auto";
 
-  if (
-    !Number.isFinite(slippage) ||
-    slippage < 1 ||
-    slippage > 50
-  ) {
+  if (!Number.isFinite(slippage) || slippage < 1 || slippage > 50) {
     return "Slippage must be between 1 and 50.";
   }
 
@@ -156,7 +144,7 @@ function validateTrade(body) {
     return "Invalid priority fee.";
   }
 
-  if (!ALLOWED_POOLS.has(pool)) {
+  if (typeof pool !== "string" || !ALLOWED_POOLS.has(pool)) {
     return "Unsupported trading pool.";
   }
 
@@ -208,8 +196,7 @@ function assetResponse(object) {
 
   headers.set(
     "Content-Type",
-    object.httpMetadata?.contentType ||
-      "application/octet-stream"
+    object.httpMetadata?.contentType || "application/octet-stream"
   );
 
   if (object.httpEtag) {
@@ -231,31 +218,37 @@ async function getTokenAsset(url, env) {
 
   const key = url.pathname.slice("/token-assets/".length);
 
-  if (
-    !/^[0-9a-f-]{36}\.(png|jpg|webp|json)$/.test(key)
-  ) {
-    return new Response("Not found.", { status: 404 });
+  if (!/^[0-9a-f-]{36}\.(png|jpg|webp|json)$/.test(key)) {
+    return new Response("Not found.", {
+      status: 404,
+    });
   }
 
-  const object = await env.TOKEN_ASSETS.get(key);
+  try {
+    const object = await env.TOKEN_ASSETS.get(key);
 
-  if (!object) {
-    return new Response("Not found.", { status: 404 });
+    if (!object) {
+      return new Response("Not found.", {
+        status: 404,
+      });
+    }
+
+    return assetResponse(object);
+  } catch (error) {
+    console.error("R2 read error:", error);
+
+    return new Response("Storage unavailable.", {
+      status: 503,
+    });
   }
-
-  return assetResponse(object);
 }
 
 async function uploadTokenMetadata(request, env, headers) {
   if (!env.TOKEN_ASSETS) {
-    return json(
-      {
-        success: false,
-        error: "R2 storage binding TOKEN_ASSETS is missing.",
-      },
-      503,
-      headers
-    );
+    return json({
+      success: false,
+      error: "R2 storage binding TOKEN_ASSETS is missing.",
+    }, 503, headers);
   }
 
   const contentLength = Number(
@@ -263,11 +256,10 @@ async function uploadTokenMetadata(request, env, headers) {
   );
 
   if (contentLength > MAX_UPLOAD_SIZE) {
-    return json(
-      { error: "Upload exceeds the 5 MB image limit." },
-      413,
-      headers
-    );
+    return json({
+      success: false,
+      error: "Upload exceeds the 5 MB image limit.",
+    }, 413, headers);
   }
 
   let form;
@@ -275,38 +267,33 @@ async function uploadTokenMetadata(request, env, headers) {
   try {
     form = await request.formData();
   } catch {
-    return json(
-      { error: "Invalid multipart upload." },
-      400,
-      headers
-    );
+    return json({
+      success: false,
+      error: "Invalid multipart upload.",
+    }, 400, headers);
   }
 
   const file = form.get("image");
   const name = String(form.get("name") || "").trim();
-  const symbol = String(form.get("symbol") || "").trim();
-  const description = String(
-    form.get("description") || ""
-  ).trim();
+  const symbol = String(form.get("symbol") || "").trim().toUpperCase();
+  const description = String(form.get("description") || "").trim();
 
   if (
     !file ||
     typeof file.arrayBuffer !== "function" ||
     typeof file.size !== "number"
   ) {
-    return json(
-      { error: "A token image is required." },
-      400,
-      headers
-    );
+    return json({
+      success: false,
+      error: "A token image is required.",
+    }, 400, headers);
   }
 
   if (file.size <= 0 || file.size > MAX_IMAGE_SIZE) {
-    return json(
-      { error: "Image must be between 1 byte and 5 MB." },
-      413,
-      headers
-    );
+    return json({
+      success: false,
+      error: "Image must be between 1 byte and 5 MB.",
+    }, 413, headers);
   }
 
   const imageTypes = {
@@ -318,35 +305,31 @@ async function uploadTokenMetadata(request, env, headers) {
   const extension = imageTypes[file.type];
 
   if (!extension) {
-    return json(
-      { error: "Only PNG, JPEG and WEBP images are allowed." },
-      400,
-      headers
-    );
+    return json({
+      success: false,
+      error: "Only PNG, JPEG and WEBP images are allowed.",
+    }, 400, headers);
   }
 
   if (!name || name.length > 32) {
-    return json(
-      { error: "Token name must be between 1 and 32 characters." },
-      400,
-      headers
-    );
+    return json({
+      success: false,
+      error: "Token name must be between 1 and 32 characters.",
+    }, 400, headers);
   }
 
   if (!/^[A-Z0-9]{1,10}$/.test(symbol)) {
-    return json(
-      { error: "Symbol must be 1–10 uppercase letters or numbers." },
-      400,
-      headers
-    );
+    return json({
+      success: false,
+      error: "Symbol must be 1–10 uppercase letters or numbers.",
+    }, 400, headers);
   }
 
   if (description.length > 500) {
-    return json(
-      { error: "Description cannot exceed 500 characters." },
-      400,
-      headers
-    );
+    return json({
+      success: false,
+      error: "Description cannot exceed 500 characters.",
+    }, 400, headers);
   }
 
   let website;
@@ -358,22 +341,18 @@ async function uploadTokenMetadata(request, env, headers) {
     twitter = validOptionalUrl(form.get("twitter"));
     telegram = validOptionalUrl(form.get("telegram"));
   } catch {
-    return json(
-      { error: "Social links must be valid HTTPS URLs." },
-      400,
-      headers
-    );
+    return json({
+      success: false,
+      error: "Social links must be valid HTTPS URLs.",
+    }, 400, headers);
   }
 
   const id = crypto.randomUUID();
   const imageKey = `${id}.${extension}`;
   const metadataKey = `${id}.json`;
 
-  const imageUrl =
-    `${APP_ORIGIN}/token-assets/${imageKey}`;
-
-  const metadataUrl =
-    `${APP_ORIGIN}/token-assets/${metadataKey}`;
+  const imageUrl = `${APP_ORIGIN}/token-assets/${imageKey}`;
+  const metadataUrl = `${APP_ORIGIN}/token-assets/${metadataKey}`;
 
   const metadata = {
     name,
@@ -412,25 +391,19 @@ async function uploadTokenMetadata(request, env, headers) {
       }
     );
 
-    return json(
-      {
-        success: true,
-        imageUrl,
-        uri: metadataUrl,
-        metadata,
-      },
-      200,
-      headers
-    );
-  } catch {
-    return json(
-      {
-        success: false,
-        error: "Could not save token files to R2.",
-      },
-      500,
-      headers
-    );
+    return json({
+      success: true,
+      imageUrl,
+      uri: metadataUrl,
+      metadata,
+    }, 200, headers);
+  } catch (error) {
+    console.error("R2 upload error:", error);
+
+    return json({
+      success: false,
+      error: "Could not save token files to R2.",
+    }, 500, headers);
   }
 }
 
@@ -443,33 +416,25 @@ async function buildTokenCreation(request, headers) {
     const status =
       error.message === "REQUEST_TOO_LARGE" ? 413 : 400;
 
-    return json(
-      {
-        error:
-          error.message === "REQUEST_TOO_LARGE"
-            ? "Request exceeds the allowed size."
-            : "Invalid JSON request.",
-      },
-      status,
-      headers
-    );
+    return json({
+      success: false,
+      error: status === 413
+        ? "Request exceeds the allowed size."
+        : "Invalid JSON request.",
+    }, status, headers);
   }
 
-  // Both values are public addresses.
-  // Never send the mint keypair secret to this Worker.
+  // The mint field must always be the public address.
+  // Never send a mint secret key to this Worker or PumpPortal.
   if (
     !body ||
     !isValidPublicKey(body.publicKey) ||
     !isValidPublicKey(body.mint)
   ) {
-    return json(
-      {
-        error:
-          "A valid wallet public key and token mint public address are required.",
-      },
-      400,
-      headers
-    );
+    return json({
+      success: false,
+      error: "A valid wallet public key and token mint public address are required.",
+    }, 400, headers);
   }
 
   const metadata = body.tokenMetadata || {
@@ -487,35 +452,22 @@ async function buildTokenCreation(request, headers) {
     !/^[A-Z0-9]{1,10}$/.test(metadata.symbol) ||
     !isValidMetadataUri(metadata.uri)
   ) {
-    return json(
-      {
-        error:
-          "Valid token name, symbol and HTTPS metadata URI are required.",
-      },
-      400,
-      headers
-    );
+    return json({
+      success: false,
+      error: "Valid token name, symbol and HTTPS metadata URI are required.",
+    }, 400, headers);
   }
 
   const amount = Number(body.amount ?? 0);
-
-  if (
-    !Number.isFinite(amount) ||
-    amount <= 0 ||
-    amount > 100
-  ) {
-    return json(
-      {
-        error:
-          "Initial buy must be greater than 0 and no more than 100 SOL.",
-      },
-      400,
-      headers
-    );
-  }
-
   const slippage = Number(body.slippage ?? 10);
   const priorityFee = Number(body.priorityFee ?? 0.0005);
+
+  if (!Number.isFinite(amount) || amount <= 0 || amount > 100) {
+    return json({
+      success: false,
+      error: "Initial buy must be greater than 0 and no more than 100 SOL.",
+    }, 400, headers);
+  }
 
   if (
     !Number.isFinite(slippage) ||
@@ -525,11 +477,10 @@ async function buildTokenCreation(request, headers) {
     priorityFee < 0 ||
     priorityFee > 0.1
   ) {
-    return json(
-      { error: "Invalid launch transaction settings." },
-      400,
-      headers
-    );
+    return json({
+      success: false,
+      error: "Invalid launch transaction settings.",
+    }, 400, headers);
   }
 
   const payload = {
@@ -559,48 +510,45 @@ async function buildTokenCreation(request, headers) {
     });
 
     if (!response.ok) {
-      return json(
-        {
-          error:
-            "The provider could not build the creation transaction.",
-          providerStatus: response.status,
-        },
-        502,
-        headers
+      const providerMessage = await response.text().catch(() => "");
+
+      console.error(
+        "PumpPortal create error:",
+        response.status,
+        providerMessage
       );
+
+      return json({
+        success: false,
+        error: "PumpPortal could not build the token creation transaction.",
+        providerStatus: response.status,
+        providerMessage: providerMessage.slice(0, 500),
+      }, 502, headers);
     }
 
     const transaction = await response.arrayBuffer();
 
     if (
-      !transaction ||
       transaction.byteLength === 0 ||
       transaction.byteLength > MAX_TRANSACTION_SIZE
     ) {
-      return json(
-        { error: "Invalid transaction returned by provider." },
-        502,
-        headers
-      );
+      return json({
+        success: false,
+        error: "Invalid transaction returned by PumpPortal.",
+      }, 502, headers);
     }
 
-    return json(
-      {
-        success: true,
-        transaction: encodeBase64(transaction),
-      },
-      200,
-      headers
-    );
-  } catch {
-    return json(
-      {
-        error:
-          "Unable to contact the token creation provider.",
-      },
-      502,
-      headers
-    );
+    return json({
+      success: true,
+      transaction: encodeBase64(transaction),
+    }, 200, headers);
+  } catch (error) {
+    console.error("PumpPortal create request failed:", error);
+
+    return json({
+      success: false,
+      error: "Unable to contact PumpPortal. Please try again.",
+    }, 502, headers);
   }
 }
 
@@ -613,26 +561,21 @@ async function buildTrade(request, headers) {
     const status =
       error.message === "REQUEST_TOO_LARGE" ? 413 : 400;
 
-    return json(
-      {
-        error:
-          error.message === "REQUEST_TOO_LARGE"
-            ? "Request exceeds the allowed size."
-            : "Invalid JSON request.",
-      },
-      status,
-      headers
-    );
+    return json({
+      success: false,
+      error: status === 413
+        ? "Request exceeds the allowed size."
+        : "Invalid JSON request.",
+    }, status, headers);
   }
 
   const validationError = validateTrade(body);
 
   if (validationError) {
-    return json(
-      { error: validationError },
-      400,
-      headers
-    );
+    return json({
+      success: false,
+      error: validationError,
+    }, 400, headers);
   }
 
   const payload = {
@@ -657,47 +600,45 @@ async function buildTrade(request, headers) {
     });
 
     if (!response.ok) {
-      return json(
-        {
-          error:
-            "The provider could not build the trade transaction.",
-          providerStatus: response.status,
-        },
-        502,
-        headers
+      const providerMessage = await response.text().catch(() => "");
+
+      console.error(
+        "PumpPortal trade error:",
+        response.status,
+        providerMessage
       );
+
+      return json({
+        success: false,
+        error: "PumpPortal could not build the trade transaction.",
+        providerStatus: response.status,
+        providerMessage: providerMessage.slice(0, 500),
+      }, 502, headers);
     }
 
     const transaction = await response.arrayBuffer();
 
     if (
-      !transaction ||
       transaction.byteLength === 0 ||
       transaction.byteLength > MAX_TRANSACTION_SIZE
     ) {
-      return json(
-        { error: "Invalid transaction returned by provider." },
-        502,
-        headers
-      );
+      return json({
+        success: false,
+        error: "Invalid transaction returned by PumpPortal.",
+      }, 502, headers);
     }
 
-    return json(
-      {
-        success: true,
-        transaction: encodeBase64(transaction),
-      },
-      200,
-      headers
-    );
-  } catch {
-    return json(
-      {
-        error: "Unable to contact the trading provider.",
-      },
-      502,
-      headers
-    );
+    return json({
+      success: true,
+      transaction: encodeBase64(transaction),
+    }, 200, headers);
+  } catch (error) {
+    console.error("PumpPortal trade request failed:", error);
+
+    return json({
+      success: false,
+      error: "Unable to contact PumpPortal. Please try again.",
+    }, 502, headers);
   }
 }
 
@@ -705,6 +646,7 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url);
 
+    // Public token image and metadata files.
     if (
       request.method === "GET" &&
       url.pathname.startsWith("/token-assets/")
@@ -715,14 +657,15 @@ export default {
     const origin = request.headers.get("Origin");
     const headers = headersFor(origin);
 
+    // Restrict API access to the configured application origin.
     if (origin && origin !== APP_ORIGIN) {
-      return json(
-        { error: "Website origin not authorized." },
-        403,
-        headers
-      );
+      return json({
+        success: false,
+        error: "Website origin not authorized.",
+      }, 403, headers);
     }
 
+    // CORS preflight.
     if (request.method === "OPTIONS") {
       if (origin !== APP_ORIGIN) {
         return new Response(null, {
@@ -737,30 +680,26 @@ export default {
       });
     }
 
+    // API health check.
     if (
       request.method === "GET" &&
       url.pathname === "/api/health"
     ) {
-      return json(
-        {
-          status: "ok",
-          service: "Solana Launchpad API",
-          trading: "available",
-          tokenImageStorage: env.TOKEN_ASSETS
-            ? "configured"
-            : "not-configured",
-        },
-        200,
-        headers
-      );
+      return json({
+        status: "ok",
+        service: "Solana Launchpad API",
+        trading: "available",
+        tokenImageStorage: env.TOKEN_ASSETS
+          ? "configured"
+          : "not-configured",
+      }, 200, headers);
     }
 
     if (request.method !== "POST") {
-      return json(
-        { error: "Method not allowed." },
-        405,
-        headers
-      );
+      return json({
+        success: false,
+        error: "Method not allowed.",
+      }, 405, headers);
     }
 
     if (url.pathname === "/api/token/metadata") {
@@ -775,10 +714,9 @@ export default {
       return buildTrade(request, headers);
     }
 
-    return json(
-      { error: "Route not found." },
-      404,
-      headers
-    );
+    return json({
+      success: false,
+      error: "Route not found.",
+    }, 404, headers);
   },
 };
