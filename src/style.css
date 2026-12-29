@@ -24,15 +24,24 @@
 
 html {
   min-width: 320px;
+  width: 100%;
   background: var(--bg);
   scroll-behavior: smooth;
+  overflow-x: hidden;
 }
 
 body {
   margin: 0;
   min-width: 320px;
+  width: 100%;
   min-height: 100vh;
   background: var(--bg);
+  overflow-x: hidden;
+}
+
+#root {
+  width: 100%;
+  min-height: 100vh;
 }
 
 button,
@@ -55,8 +64,11 @@ select:focus-visible {
 }
 
 .app-shell {
+  width: 100%;
+  max-width: 100%;
   min-height: 100vh;
   background: var(--bg);
+  overflow-x: hidden;
 }
 
 .topbar {
@@ -191,6 +203,8 @@ select:focus-visible {
 
 .main-layout {
   display: flex;
+  width: 100%;
+  min-width: 0;
   min-height: calc(100vh - 76px);
 }
 
@@ -857,6 +871,7 @@ select:focus-visible {
 
 .page-content {
   width: 100%;
+  min-width: 0;
 }
 
 .back-button {
@@ -1030,9 +1045,7 @@ select:focus-visible {
   font-size: 10px;
 }
 
-/* =====================================
-   TOKEN DETAIL PAGE
-===================================== */
+/* TOKEN DETAIL PAGE */
 
 .token-page {
   width: 100%;
@@ -1474,9 +1487,7 @@ select:focus-visible {
   line-height: 1.6;
 }
 
-/* =====================================
-   TRADE PANEL
-===================================== */
+/* TRADE PANEL */
 
 .trade-panel {
   width: 100%;
@@ -1625,9 +1636,7 @@ select:focus-visible {
   margin-bottom: 0;
 }
 
-/* =====================================
-   RESPONSIVE LAYOUT
-===================================== */
+/* RESPONSIVE LAYOUT */
 
 @media (max-width: 1150px) {
   .topbar {
@@ -1675,36 +1684,55 @@ select:focus-visible {
   }
 }
 
+/* MOBILE HEADER: TOP ROW + FULL-WIDTH SEARCH ROW */
+
 @media (max-width: 760px) {
   .topbar {
-    height: 64px;
-    gap: 10px;
-    padding: 0 13px;
+    width: 100%;
+    height: auto;
+    min-height: 108px;
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-rows: 40px 40px;
+    align-items: center;
+    column-gap: 9px;
+    row-gap: 9px;
+    padding: 9px 12px;
   }
 
   .mobile-menu-button {
     display: grid;
+    grid-column: 1;
+    grid-row: 1;
     place-items: center;
     color: var(--text);
+    padding: 6px;
   }
 
   .brand {
-    gap: 8px;
-    font-size: 13px;
+    grid-column: 2;
+    grid-row: 1;
+    min-width: 0;
+    gap: 7px;
+    font-size: 12px;
+    white-space: nowrap;
   }
 
   .brand-mark {
-    width: 31px;
-    height: 31px;
-    font-size: 19px;
-  }
-
-  .topbar-search {
-    display: flex;
+    width: 30px;
+    height: 30px;
+    flex-shrink: 0;
+    font-size: 18px;
   }
 
   .topbar-actions {
-    gap: 8px;
+    grid-column: 3;
+    grid-row: 1;
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 0;
+    margin-left: 0;
   }
 
   .connection-indicator {
@@ -1717,15 +1745,35 @@ select:focus-visible {
     min-height: 36px !important;
     padding: 0 10px !important;
     font-size: 10px !important;
+    white-space: nowrap;
+  }
+
+  .topbar-search {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    display: flex;
+    width: 100%;
+    max-width: none;
+    min-width: 0;
+    height: 40px;
+    margin: 0;
+  }
+
+  .topbar-search input {
+    flex: 1;
+    width: 100%;
+    min-width: 0;
   }
 
   .main-layout {
-    min-height: calc(100vh - 64px);
+    width: 100%;
+    min-width: 0;
+    min-height: calc(100vh - 108px);
   }
 
   .sidebar {
     position: fixed;
-    top: 64px;
+    top: 108px;
     bottom: 0;
     left: 0;
     z-index: 25;
@@ -1741,29 +1789,54 @@ select:focus-visible {
   }
 
   .content {
+    display: block;
     width: 100%;
+    max-width: 100%;
+    min-width: 0;
+    margin: 0;
     padding: 17px 14px 25px;
   }
 
   .network-banner {
+    width: 100%;
     margin-bottom: 25px;
     font-size: 10px;
+    overflow-wrap: anywhere;
   }
 
   .section-heading h1 {
     font-size: 26px;
   }
 
+  .discovery-tabs {
+    width: 100%;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .discovery-tabs::-webkit-scrollbar {
+    display: none;
+  }
+
   .token-grid {
-    grid-template-columns: 1fr;
+    width: 100%;
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .token-card {
+    width: 100%;
+    min-width: 0;
   }
 
   .create-layout {
-    grid-template-columns: 1fr;
+    width: 100%;
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .create-form-panel,
   .launch-info-panel {
+    width: 100%;
+    min-width: 0;
     padding: 18px;
   }
 
@@ -1796,9 +1869,12 @@ select:focus-visible {
     justify-content: flex-start;
   }
 
-  /* Token page mobile layout */
+  /* TOKEN PAGE MOBILE LAYOUT */
 
   .token-page {
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
     padding: 14px;
   }
 
@@ -1853,19 +1929,26 @@ select:focus-visible {
     display: flex;
     flex-direction: column;
     gap: 14px;
+    width: 100%;
+    min-width: 0;
   }
 
   .token-trade-column {
+    position: static;
     order: 1;
     width: 100%;
+    min-width: 0;
   }
 
   .token-main-column {
     order: 2;
     width: 100%;
+    min-width: 0;
   }
 
   .token-section-card {
+    width: 100%;
+    min-width: 0;
     padding: 15px;
   }
 
@@ -1895,17 +1978,35 @@ select:focus-visible {
   }
 
   .token-trade-column .trade-panel {
+    width: 100%;
     padding: 16px;
   }
 }
 
 @media (max-width: 390px) {
-  .brand {
-    font-size: 11px;
+  .topbar {
+    padding: 9px 8px;
+    column-gap: 6px;
   }
 
-  .topbar {
-    padding: 0 8px;
+  .brand {
+    font-size: 11px;
+    gap: 6px;
+  }
+
+  .brand-mark {
+    width: 28px;
+    height: 28px;
+  }
+
+  .wallet-adapter-button.wallet-button,
+  .wallet-button {
+    padding: 0 8px !important;
+    font-size: 10px !important;
+  }
+
+  .content {
+    padding: 17px 12px 25px;
   }
 
   .token-card {
