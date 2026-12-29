@@ -46,20 +46,12 @@ function normalizePair(pair) {
     symbol: pair.baseToken?.symbol || "TOKEN",
     image: pair.info?.imageUrl || null,
     price: toNumberOrNull(pair.priceUsd),
-    marketCap: toNumberOrNull(
-      pair.marketCap ?? pair.fdv
-    ),
+    marketCap: toNumberOrNull(pair.marketCap ?? pair.fdv),
     volume: toNumberOrNull(pair.volume?.h24),
     liquidity: toNumberOrNull(pair.liquidity?.usd),
-    priceChange24h: toNumberOrNull(
-      pair.priceChange?.h24
-    ),
-    buys24h: toNumberOrNull(
-      pair.txns?.h24?.buys
-    ),
-    sells24h: toNumberOrNull(
-      pair.txns?.h24?.sells
-    ),
+    priceChange24h: toNumberOrNull(pair.priceChange?.h24),
+    buys24h: toNumberOrNull(pair.txns?.h24?.buys),
+    sells24h: toNumberOrNull(pair.txns?.h24?.sells),
     pairCreatedAt: pair.pairCreatedAt || null,
     url: pair.url || null,
   };
@@ -106,6 +98,36 @@ function uniqueTokens(items = []) {
   });
 }
 
+// Secondary image lookup using DexScreener's latest token profiles.
+async function getProfileImageMap() {
+  const imageMap = new Map();
+
+  try {
+    const data = await fetchJSON(
+      `${API}/token-profiles/latest/v1`
+    );
+
+    const profiles = Array.isArray(data) ? data : [];
+
+    for (const profile of profiles) {
+      if (
+        profile?.chainId === "solana" &&
+        profile.tokenAddress &&
+        profile.icon
+      ) {
+        imageMap.set(profile.tokenAddress, profile.icon);
+      }
+    }
+  } catch (error) {
+    console.warn(
+      "Unable to load secondary token images:",
+      error
+    );
+  }
+
+  return imageMap;
+}
+
 async function enrichTokenProfiles(items = []) {
   const validItems = uniqueTokens(
     items.filter(
@@ -134,15 +156,38 @@ async function enrichTokenProfiles(items = []) {
     );
   }
 
+  // Only request the secondary profile feed if some tokens
+  // are missing an image in their original data.
+  const missingImageItems = validItems.filter(
+    (item) => !item.image
+  );
+
+  let profileImages = new Map();
+
+  if (missingImageItems.length > 0) {
+    profileImages = await getProfileImageMap();
+  }
+
   return validItems.map((item) => {
     const pair = bestPairs.get(item.mint);
+
+    const profileImage =
+      profileImages.get(item.mint) || null;
+
+    // Prefer trading-pair image, then profile image,
+    // then the original token image.
+    const image =
+      pair?.image ||
+      profileImage ||
+      item.image ||
+      null;
 
     if (!pair) {
       return {
         ...item,
         name: item.name || "Solana token",
         symbol: item.symbol || "TOKEN",
-        image: item.image || null,
+        image,
         price: null,
         marketCap: null,
         volume: null,
@@ -168,11 +213,7 @@ async function enrichTokenProfiles(items = []) {
         item.symbol ||
         "TOKEN",
 
-      // Prefer the actual trading-pair image.
-      image:
-        pair.image ||
-        item.image ||
-        null,
+      image,
 
       description:
         item.description ||
