@@ -726,7 +726,7 @@ function CreateToken() {
     if (launching) return;
 
     if (!connected || !publicKey) {
-      setMessage("Connect your Phantom wallet first.");
+      setMessage("Connect your Solana wallet first.");
       return;
     }
 
@@ -858,11 +858,11 @@ function CreateToken() {
       const transaction = feeResult.transaction;
 
       // Sign the modified transaction with the newly generated mint keypair.
-      // The wallet will sign it through Phantom when sendTransaction is called.
+      // The connected Solana wallet signs it through sendTransaction.
       transaction.sign([mintKeypair]);
 
       setMessage(
-        `Review in Phantom: $${PLATFORM_CREATION_FEE_USD.toFixed(2)} USD-equivalent PumpingHub creation fee (${feeResult.feeSol.toFixed(9)} SOL), plus the initial buy, priority fee and network costs.`
+        `Review in your wallet: $${PLATFORM_CREATION_FEE_USD.toFixed(2)} USD-equivalent PumpingHub creation fee (${feeResult.feeSol.toFixed(9)} SOL), plus the initial buy, priority fee and network costs.`
       );
 
       const signature = await sendTransaction(
@@ -937,7 +937,7 @@ function CreateToken() {
         errorMessage.toLowerCase().includes("rejected the request")
       ) {
         setMessage(
-          "Transaction approval was cancelled in Phantom. No launch was submitted."
+          "Wallet approval was cancelled. No launch was submitted."
         );
       } else {
         setMessage(errorMessage);
@@ -1119,7 +1119,7 @@ function CreateToken() {
 
           {!connected && (
             <p className="form-note">
-              Connect your Phantom wallet before launching.
+              Connect your Solana wallet before launching.
             </p>
           )}
 
@@ -1128,7 +1128,7 @@ function CreateToken() {
             Priority fee: {PRIORITY_FEE_SOL} SOL.
             Creation fee: $1 USD-equivalent in SOL.
             Network fees and any additional on-chain costs are extra.
-            Review the transaction and total cost in Phantom before approving.
+            Review the transaction and total cost in your wallet before approving.
           </p>
 
           {uploadedData && (
@@ -1257,7 +1257,7 @@ function CreateToken() {
 
         <p>
           Prepare your token identity, upload its metadata and
-          approve the launch transaction through Phantom.
+          approve the launch transaction through your connected wallet.
         </p>
 
         <div className="launch-step">
@@ -1280,7 +1280,7 @@ function CreateToken() {
           <span>03</span>
           <div>
             <strong>Launch on Solana</strong>
-            <p>Mint keypair and Phantom transaction approval.</p>
+            <p>Mint keypair and wallet transaction approval.</p>
           </div>
         </div>
       </div>
@@ -1680,7 +1680,14 @@ export default function App() {
         </div>
 
         <div className="topbar-actions">
-          <WalletMultiButton className="wallet-button" />
+          <WalletMultiButton
+            className="wallet-button"
+            labels={{
+              "no-wallet": "CONNECT WALLET",
+              "has-wallet": "WALLET CONNECTED",
+              connecting: "CONNECTING...",
+            }}
+          />
         </div>
       </header>
 
