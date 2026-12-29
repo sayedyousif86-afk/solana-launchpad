@@ -15,11 +15,7 @@ import useTrading from "../hooks/useTrading";
 function getReadableError(error) {
   const message = error?.message || "";
 
-  if (
-    /insufficient funds|insufficient lamports|not enough sol|insufficient balance/i.test(
-      message
-    )
-  ) {
+  if (/insufficient funds|insufficient lamports|not enough sol|insufficient balance/i.test(message)) {
     return "Insufficient SOL. Add enough SOL to cover the trade, network fees and any required account costs.";
   }
 
@@ -163,7 +159,6 @@ export default function TradePanel({ mint, graduated = false }) {
               : "Swap directly on Solana"}
           </p>
         </div>
-
         <ArrowDownUp size={20} />
       </div>
 
@@ -203,7 +198,6 @@ export default function TradePanel({ mint, graduated = false }) {
           <label htmlFor="trade-amount">
             {isBuy ? "You pay" : "Amount to sell"}
           </label>
-
           <span>{isBuy ? "SOL" : "TOKEN"}</span>
         </div>
 
@@ -222,7 +216,6 @@ export default function TradePanel({ mint, graduated = false }) {
             disabled={loading}
             required
           />
-
           <span>{isBuy ? "SOL" : "TOKEN"}</span>
         </div>
 
@@ -232,11 +225,7 @@ export default function TradePanel({ mint, graduated = false }) {
               <button
                 key={percentage}
                 type="button"
-                className={
-                  amount === `${percentage}%`
-                    ? "active"
-                    : ""
-                }
+                className={amount === `${percentage}%` ? "active" : ""}
                 onClick={() => choosePercentage(percentage)}
                 disabled={loading}
               >
@@ -267,31 +256,27 @@ export default function TradePanel({ mint, graduated = false }) {
           <option value="50">50%</option>
         </select>
 
-        <div
-          className={`trade-wallet-status ${
-            connected ? "connected" : "disconnected"
-          }`}
-        >
-          <Wallet size={16} />
+        <div className={`trade-wallet-status ${connected ? "connected" : "disconnected"}`}>
+          <Wallet size={17} />
           <span>
             {connected
               ? `Wallet connected: ${publicKey.toBase58().slice(0, 5)}...${publicKey.toBase58().slice(-5)}`
-              : "Connect your wallet to start trading."}
+              : "Wallet not connected"}
           </span>
         </div>
 
         <button
           type="submit"
-          className={`trade-submit-button ${
-            isBuy ? "buy-button" : "sell-button"
-          }`}
+          className={`trade-submit-button ${isBuy ? "buy-button" : "sell-button"}`}
           disabled={loading || !mint || !connected}
         >
           {loading ? (
             <>
-              <Loader2 size={17} className="spin" />
+              <Loader2 size={18} className="spin" />
               Processing transaction...
             </>
+          ) : !connected ? (
+            "Connect wallet to trade"
           ) : (
             `${isBuy ? "Buy" : "Sell"} token`
           )}
@@ -300,22 +285,10 @@ export default function TradePanel({ mint, graduated = false }) {
       </form>
 
       {message && (
-        <div
-          className={`trade-message ${tradeStatus}`}
-          role="status"
-        >
-          {tradeStatus === "success" && (
-            <CheckCircle2 size={17} />
-          )}
-
-          {tradeStatus === "pending" && (
-            <Clock3 size={17} />
-          )}
-
-          {tradeStatus === "error" && (
-            <AlertCircle size={17} />
-          )}
-
+        <div className={`trade-message ${tradeStatus}`} role="status">
+          {tradeStatus === "success" && <CheckCircle2 size={17} />}
+          {tradeStatus === "pending" && <Clock3 size={17} />}
+          {tradeStatus === "error" && <AlertCircle size={17} />}
           <span>{message}</span>
         </div>
       )}
