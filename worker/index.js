@@ -2,6 +2,9 @@
 const PUMPPORTAL_LOCAL_URL =
   "https://pumpportal.fun/api/trade-local";
 
+const APP_ORIGIN =
+  "https://solana-launchpad.sayedyousif86.workers.dev";
+
 const ALLOWED_POOLS = new Set([
   "pump",
   "raydium",
@@ -22,7 +25,7 @@ function isValidPublicKey(value) {
   );
 }
 
-function headersFor(origin, env) {
+function headersFor(origin) {
   const headers = {
     "Content-Type": "application/json",
     "Cache-Control": "no-store",
@@ -30,10 +33,12 @@ function headersFor(origin, env) {
     "Vary": "Origin",
   };
 
-  if (origin && origin === env.APP_ORIGIN) {
-    headers["Access-Control-Allow-Origin"] = env.APP_ORIGIN;
-    headers["Access-Control-Allow-Methods"] = "GET, POST, OPTIONS";
-    headers["Access-Control-Allow-Headers"] = "Content-Type";
+  if (origin === APP_ORIGIN) {
+    headers["Access-Control-Allow-Origin"] = APP_ORIGIN;
+    headers["Access-Control-Allow-Methods"] =
+      "GET, POST, OPTIONS";
+    headers["Access-Control-Allow-Headers"] =
+      "Content-Type";
   }
 
   return headers;
@@ -156,25 +161,6 @@ function validateTrade(body) {
   return null;
 }
 
-function cleanOptionalUrl(value) {
-  if (!value || typeof value !== "string") return "";
-
-  try {
-    const url = new URL(value);
-
-    if (
-      url.protocol !== "https:" &&
-      url.protocol !== "http:"
-    ) {
-      return "";
-    }
-
-    return url.toString();
-  } catch {
-    return "";
-  }
-}
-
 function isValidMetadataUri(value) {
   if (typeof value !== "string" || value.length > 1000) {
     return false;
@@ -188,10 +174,6 @@ function isValidMetadataUri(value) {
   }
 }
 
-/*
- * Free permanent image and metadata hosting is not configured.
- * Do not pretend an uploaded image has been stored.
- */
 async function uploadTokenMetadata(headers) {
   return json(
     {
@@ -465,15 +447,12 @@ async function buildTrade(request, headers) {
 }
 
 export default {
-  async fetch(request, env) {
+  async fetch(request) {
     const url = new URL(request.url);
     const origin = request.headers.get("Origin");
-    const headers = headersFor(origin, env);
+    const headers = headersFor(origin);
 
-    if (
-      origin &&
-      (!env.APP_ORIGIN || origin !== env.APP_ORIGIN)
-    ) {
+    if (origin && origin !== APP_ORIGIN) {
       return json(
         { error: "Website origin not authorized." },
         403,
@@ -482,6 +461,13 @@ export default {
     }
 
     if (request.method === "OPTIONS") {
+      if (origin !== APP_ORIGIN) {
+        return new Response(null, {
+          status: 403,
+          headers,
+        });
+      }
+
       return new Response(null, {
         status: 204,
         headers,
