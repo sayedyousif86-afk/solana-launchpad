@@ -1,3 +1,4 @@
+
 import {
   useCallback,
   useEffect,
@@ -17,6 +18,8 @@ import {
 } from "../lib/pumpCurve";
 
 const GRADUATION_THRESHOLD = 70;
+const DISCOVERY_REFRESH_INTERVAL = 10000;
+const GRADUATION_REFRESH_INTERVAL = 30000;
 
 export default function useMarketData() {
   const [tokens, setTokens] = useState([]);
@@ -36,6 +39,9 @@ export default function useMarketData() {
 
   const searchRequest = useRef(0);
   const graduationRequest = useRef(0);
+  const discoveryRequest = useRef(0);
+  const discoveryInFlight = useRef(false);
+  const mounted = useRef(false);
 
   const loadGraduatingTokens = useCallback(
     async (latest = [], top = []) => {
@@ -156,51 +162,88 @@ export default function useMarketData() {
   );
 
   const loadDiscovery = useCallback(async () => {
-    setLoading(true);
-    setError("");
-
-    const results = await Promise.allSettled([
-      getLatestProfiles(),
-      getLatestBoostedTokens(),
-      getTopBoostedTokens(),
-    ]);
-
-    const [profiles, latest, top] = results;
-
-    let latestData = [];
-    let topData = [];
-
-    if (profiles.status === "fulfilled") {
-      setLatestProfiles(profiles.value);
+    // Prevent overlapping automatic refresh requests.
+    if (discoveryInFlight.current) {
+      return;
     }
 
-    if (latest.status === "fulfilled") {
-      latestData = latest.value;
-      setLatestBoosted(latestData);
+    discoveryInFlight.current = true;
+
+    const requestId = ++discoveryRequest.current;
+
+    // Show the main loading state only on initial load.
+    if (!mounted.current) {
+      setLoading(true);
     }
 
-    if (top.status === "fulfilled") {
-      topData = top.value;
-      setTopBoosted(topData);
-    }
+    try {
+      setError("");
 
-    const successful = results.some(
-      (result) => result.status === "fulfilled"
-    );
+      const results = await Promise.allSettled([
+        getLatestProfiles(),
+        getLatestBoostedTokens(),
+        getTopBoostedTokens(),
+      ]);
 
-    if (!successful) {
-      setError(
-        "Unable to load token discovery data. Please try again."
+      if (requestId !== discoveryRequest.current) {
+        return;
+      }
+
+      const [profiles, latest, top] = results;
+
+      let latestData = latestBoosted;
+      let topData = topBoosted;
+
+      if (profiles.status === "fulfilled") {
+        setLatestProfiles(profiles.value);
+      }
+
+      if (latest.status === "fulfilled") {
+        latestData = latest.value;
+        setLatestBoosted(latestData);
+      }
+
+      if (top.status === "fulfilled") {
+        topData = top.value;
+        setTopBoosted(topData);
+      }
+
+      const successful = results.some(
+        (result) => result.status === "fulfilled"
       );
+
+      if (!successful) {
+        setError(
+          "Unable to load token discovery data. Please try again."
+        );
+      }
+
+      mounted.current = true;
+      setLoading(false);
+
+      await loadGraduatingTokens(
+        latestData,
+        topData
+      );
+    } catch (err) {
+      console.error("Discovery refresh error:", err);
+
+      if (requestId === discoveryRequest.current) {
+        setError(
+          err?.message ||
+          "Unable to refresh token discovery data."
+        );
+        mounted.current = true;
+        setLoading(false);
+      }
+    } finally {
+      discoveryInFlight.current = false;
     }
-
-    setLoading(false);
-
-    await loadGraduatingTokens(
-      latestData,
-      topData
-    );
-  }, [loadGraduatingTokens]);
+  }, [
+    loadGraduatingTokens,
+    latestBoosted,
+    topBoosted,
+  ]);
 
   const search = useCallback(async (query) => {
     const requestId = ++searchRequest.current;
@@ -251,10 +294,21 @@ export default function useMarketData() {
     return loadDiscovery();
   }, [loadDiscovery]);
 
+  // Initial load and automatic discovery refresh every 10 seconds.
   useEffect(() => {
     loadDiscovery();
+
+    const interval = setInterval(() => {
+      loadDiscovery();
+    }, DISCOVERY_REFRESH_INTERVAL);
+
+    return () => {
+      clearInterval(interval);
+      discoveryRequest.current += 1;
+    };
   }, [loadDiscovery]);
 
+  // Keep graduation checks on their existing 30-second interval.
   useEffect(() => {
     if (!latestBoosted.length && !topBoosted.length) {
       return;
@@ -265,7 +319,7 @@ export default function useMarketData() {
         latestBoosted,
         topBoosted
       );
-    }, 30000);
+    }, GRADUATION_REFRESH_INTERVAL);
 
     return () => clearInterval(interval);
   }, [
