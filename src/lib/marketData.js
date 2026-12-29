@@ -11,6 +11,20 @@ async function fetchJSON(url) {
   return response.json();
 }
 
+function selectSolanaPairs(pairs = []) {
+  return pairs
+    .filter(
+      (pair) =>
+        pair.chainId === "solana" &&
+        pair.baseToken?.address
+    )
+    .sort(
+      (a, b) =>
+        (Number(b.liquidity?.usd) || 0) -
+        (Number(a.liquidity?.usd) || 0)
+    );
+}
+
 function normalizePair(pair) {
   return {
     chainId: pair.chainId,
@@ -32,18 +46,92 @@ function normalizePair(pair) {
   };
 }
 
-function selectSolanaPairs(pairs = []) {
-  return pairs
-    .filter(
-      (pair) =>
-        pair.chainId === "solana" &&
-        pair.baseToken?.address
-    )
-    .sort(
-      (a, b) =>
-        (Number(b.liquidity?.usd) || 0) -
-        (Number(a.liquidity?.usd) || 0)
-    );
+function selectBestPairPerMint(pairs = []) {
+  const bestPairs = new Map();
+
+  for (const pair of selectSolanaPairs(pairs)) {
+    const mint = pair.baseToken.address;
+    const existing = bestPairs.get(mint);
+
+    const liquidity = Number(pair.liquidity?.usd) || 0;
+    const existingLiquidity = Number(existing?.liquidity?.usd) || 0;
+
+    if (!existing || liquidity > existingLiquidity) {
+      bestPairs.set(mint, pair);
+    }
+  }
+
+  return bestPairs;
+}
+
+async function enrichTokenProfiles(items = []) {
+  const validItems = items.filter(
+    (item) =>
+      item &&
+      typeof item.mint === "string" &&
+      item.mint.trim()
+  );
+
+  if (!validItems.length) return [];
+
+  const uniqueMints = [
+    ...new Set(validItems.map((item) => item.mint)),
+  ].slice(0, 30);
+
+  let bestPairs = new Map();
+
+  try {
+    const pairs = await getTokenPairs(uniqueMints);
+    bestPairs = selectBestPairPerMint(pairs);
+  } catch (error) {
+    console.warn("Unable to enrich token market information:", error);
+  }
+
+  return validItems.map((item) => {
+    const pair = bestPairs.get(item.mint);
+
+    if (!pair) {
+      return {
+        ...item,
+        name: item.name || "Solana token",
+        symbol: item.symbol || "TOKEN",
+        image: item.image || null,
+        price: null,
+        marketCap: null,
+        volume: null,
+        liquidity: null,
+        priceChange24h: null,
+        buys24h: null,
+        sells24h: null,
+        pairAddress: null,
+      };
+    }
+
+    return {
+      ...pair,
+      ...item,
+      name:
+        pair.name ||
+        item.name ||
+        "Solana token",
+      symbol:
+        pair.symbol ||
+        item.symbol ||
+        "TOKEN",
+      image:
+        item.image ||
+        pair.image ||
+        null,
+      description:
+        item.description ||
+        pair.description ||
+        "",
+      url:
+        pair.url ||
+        item.url ||
+        null,
+    };
+  });
 }
 
 export async function searchTokens(query) {
@@ -80,16 +168,24 @@ export async function getLatestProfiles() {
     `${API}/token-profiles/latest/v1`
   );
 
-  return (Array.isArray(data) ? data : [])
-    .filter((item) => item.chainId === "solana")
+  const profiles = (Array.isArray(data) ? data : [])
+    .filter(
+      (item) =>
+        item.chainId === "solana" &&
+        item.tokenAddress
+    )
     .map((item) => ({
       mint: item.tokenAddress,
       name: item.description || "Solana token",
+      symbol: "TOKEN",
       image: item.icon || null,
       description: item.description || "",
       url: item.url || null,
       links: item.links || [],
+      status: "Latest profile",
     }));
+
+  return enrichTokenProfiles(profiles);
 }
 
 export async function getLatestBoostedTokens() {
@@ -97,17 +193,25 @@ export async function getLatestBoostedTokens() {
     `${API}/token-boosts/latest/v1`
   );
 
-  return (Array.isArray(data) ? data : [])
-    .filter((item) => item.chainId === "solana")
+  const tokens = (Array.isArray(data) ? data : [])
+    .filter(
+      (item) =>
+        item.chainId === "solana" &&
+        item.tokenAddress
+    )
     .map((item) => ({
       mint: item.tokenAddress,
       name: item.description || "Solana token",
+      symbol: "TOKEN",
       image: item.icon || null,
       description: item.description || "",
       boostAmount: Number(item.amount) || 0,
       totalBoostAmount: Number(item.totalAmount) || 0,
       url: item.url || null,
+      status: "Latest boosted",
     }));
+
+  return enrichTokenProfiles(tokens);
 }
 
 export async function getTopBoostedTokens() {
@@ -115,17 +219,25 @@ export async function getTopBoostedTokens() {
     `${API}/token-boosts/top/v1`
   );
 
-  return (Array.isArray(data) ? data : [])
-    .filter((item) => item.chainId === "solana")
+  const tokens = (Array.isArray(data) ? data : [])
+    .filter(
+      (item) =>
+        item.chainId === "solana" &&
+        item.tokenAddress
+    )
     .map((item) => ({
       mint: item.tokenAddress,
       name: item.description || "Solana token",
+      symbol: "TOKEN",
       image: item.icon || null,
       description: item.description || "",
       boostAmount: Number(item.amount) || 0,
       totalBoostAmount: Number(item.totalAmount) || 0,
       url: item.url || null,
+      status: "Top boosted",
     }));
+
+  return enrichTokenProfiles(tokens);
 }
 
 export async function getTokenPairs(mints) {
@@ -133,14 +245,22 @@ export async function getTokenPairs(mints) {
     return [];
   }
 
-  const validMints = mints
-    .filter((mint) => typeof mint === "string" && mint.trim())
-    .slice(0, 30);
+  const validMints = [
+    ...new Set(
+      mints.filter(
+        (mint) =>
+          typeof mint === "string" &&
+          mint.trim()
+      )
+    ),
+  ].slice(0, 30);
 
   if (!validMints.length) return [];
 
   const data = await fetchJSON(
-    `${API}/tokens/v1/solana/${validMints.map(encodeURIComponent).join(",")}`
+    `${API}/tokens/v1/solana/${validMints
+      .map(encodeURIComponent)
+      .join(",")}`
   );
 
   return selectSolanaPairs(data || []).map(normalizePair);
