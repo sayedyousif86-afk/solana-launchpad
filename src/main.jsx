@@ -9,10 +9,6 @@ import {
   PhantomWalletAdapter,
   SolflareWalletAdapter,
   CoinbaseWalletAdapter,
-  TorusWalletAdapter,
-  MathWalletAdapter,
-  TokenPocketWalletAdapter,
-  TrustWalletAdapter,
   LedgerWalletAdapter,
 } from "@solana/wallet-adapter-wallets";
 
@@ -27,10 +23,6 @@ const wallets = [
   new PhantomWalletAdapter(),
   new SolflareWalletAdapter(),
   new CoinbaseWalletAdapter(),
-  new TorusWalletAdapter(),
-  new MathWalletAdapter(),
-  new TokenPocketWalletAdapter(),
-  new TrustWalletAdapter(),
   new LedgerWalletAdapter(),
 ];
 
