@@ -65,8 +65,6 @@ function normalizePair(pair) {
   };
 }
 
-// Receives normalized pairs and selects the most liquid
-// market for each token mint.
 function selectBestPairPerMint(pairs = []) {
   const bestPairs = new Map();
 
@@ -127,9 +125,7 @@ async function enrichTokenProfiles(items = []) {
   let bestPairs = new Map();
 
   try {
-    // getTokenPairs already returns normalized pairs.
     const pairs = await getTokenPairs(uniqueMints);
-
     bestPairs = selectBestPairPerMint(pairs);
   } catch (error) {
     console.warn(
@@ -162,8 +158,6 @@ async function enrichTokenProfiles(items = []) {
       ...pair,
       ...item,
 
-      // Prefer actual trading-pair information over
-      // placeholder profile names and symbols.
       name:
         pair.name ||
         item.name ||
@@ -174,9 +168,10 @@ async function enrichTokenProfiles(items = []) {
         item.symbol ||
         "TOKEN",
 
+      // Prefer the actual trading-pair image.
       image:
-        item.image ||
         pair.image ||
+        item.image ||
         null,
 
       description:
