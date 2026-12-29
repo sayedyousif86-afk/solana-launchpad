@@ -1,6 +1,16 @@
 
-import { useCallback, useState } from "react";
-import { useConnection, useWallet } from "@solana/wallet-adapter-react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
+
+import {
+  useConnection,
+  useWallet,
+} from "@solana/wallet-adapter-react";
+
 import { executeTrade } from "../lib/trading";
 
 export default function useTrading() {
@@ -10,6 +20,17 @@ export default function useTrading() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [lastTrade, setLastTrade] = useState(null);
+
+  const tradeInProgress = useRef(false);
+  const mounted = useRef(true);
+
+  useEffect(() => {
+    mounted.current = true;
+
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
 
   const trade = useCallback(
     async ({
@@ -21,16 +42,41 @@ export default function useTrading() {
       priorityFee = 0.00001,
       pool = "auto",
     }) => {
-      setError("");
-      setLastTrade(null);
+      if (tradeInProgress.current) {
+        throw new Error(
+          "A trade is already being processed. Please wait."
+        );
+      }
 
       if (!wallet.connected || !wallet.publicKey) {
         const message = "Connect your Solana wallet first.";
-        setError(message);
+
+        if (mounted.current) {
+          setError(message);
+        }
+
         throw new Error(message);
       }
 
-      setLoading(true);
+      if (!connection) {
+        const message = "Solana connection is unavailable.";
+
+        if (mounted.current) {
+          setError(message);
+        }
+
+        throw new Error(message);
+      }
+
+      tradeInProgress.current = true;
+
+      if (mounted.current) {
+        setLoading(true);
+        setError("");
+        setLastTrade(null);
+      }
+
+      const walletAddress = wallet.publicKey.toBase58();
 
       try {
         const result = await executeTrade({
@@ -45,27 +91,50 @@ export default function useTrading() {
           pool,
         });
 
-        setLastTrade({
+        const currentWallet = wallet.publicKey?.toBase58();
+
+        const tradeRecord = {
           ...result,
           action,
           mint,
           amount,
+          walletAddress,
           createdAt: new Date().toISOString(),
-        });
+        };
 
-        return result;
+        if (mounted.current) {
+          setLastTrade(tradeRecord);
+        }
+
+        if (currentWallet !== walletAddress) {
+          throw new Error(
+            "Your wallet changed while the trade was processing. Check the transaction on Solscan."
+          );
+        }
+
+        return tradeRecord;
       } catch (err) {
         const message = err?.message || "Trade failed.";
-        setError(message);
+
+        if (mounted.current) {
+          setError(message);
+        }
+
         throw err;
       } finally {
-        setLoading(false);
+        tradeInProgress.current = false;
+
+        if (mounted.current) {
+          setLoading(false);
+        }
       }
     },
     [wallet, connection]
   );
 
   const clearTradeState = useCallback(() => {
+    if (tradeInProgress.current) return;
+
     setError("");
     setLastTrade(null);
   }, []);
