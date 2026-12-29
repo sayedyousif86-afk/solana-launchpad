@@ -116,8 +116,13 @@ async function requestTransaction(payload) {
       }
     );
   } catch (error) {
-    if (error?.name === "TimeoutError") {
-      throw new Error("Transaction request timed out. Please try again.");
+    if (
+      error?.name === "TimeoutError" ||
+      error?.name === "AbortError"
+    ) {
+      throw new Error(
+        "Transaction request timed out. Please try again."
+      );
     }
 
     throw new Error(
@@ -130,7 +135,9 @@ async function requestTransaction(payload) {
   try {
     result = await response.json();
   } catch {
-    throw new Error("The trading service returned an invalid response.");
+    throw new Error(
+      "The trading service returned an invalid response."
+    );
   }
 
   if (!response.ok || !result.success) {
@@ -202,7 +209,6 @@ export async function buildTradeTransaction({
 
   const transaction = decodeTransaction(transactionBase64);
 
-  // The connected wallet must be the transaction fee payer.
   const feePayer = transaction.message.staticAccountKeys?.[0];
 
   if (!feePayer || !feePayer.equals(publicKey)) {
@@ -212,6 +218,45 @@ export async function buildTradeTransaction({
   }
 
   return transaction;
+}
+
+async function checkWalletBalance({
+  connection,
+  publicKey,
+  transaction,
+  action,
+  amount,
+}) {
+  const [balance, feeResponse] = await Promise.all([
+    connection.getBalance(publicKey, "confirmed"),
+    connection.getFeeForMessage(
+      transaction.message,
+      "confirmed"
+    ),
+  ]);
+
+  // If the RPC cannot estimate the fee, wallet preflight
+  // remains responsible for the final balance check.
+  const estimatedFee = feeResponse?.value ?? 0;
+
+  const buyAmountLamports =
+    action === "buy" && typeof amount === "number"
+      ? BigInt(Math.ceil(amount * 1_000_000_000))
+      : 0n;
+
+  const requiredLamports =
+    buyAmountLamports + BigInt(estimatedFee);
+
+  if (BigInt(balance) < requiredLamports) {
+    const available = (balance / 1_000_000_000).toFixed(5);
+    const required = (
+      Number(requiredLamports) / 1_000_000_000
+    ).toFixed(5);
+
+    throw new Error(
+      `Insufficient SOL. Available: ${available} SOL. Estimated minimum for this trade and network fee: ${required} SOL. Additional account rent may also be required.`
+    );
+  }
 }
 
 function sleep(milliseconds) {
@@ -235,9 +280,12 @@ async function waitForConfirmation(connection, signature) {
 
     if (status) {
       if (status.err) {
-        throw new Error(
-          "The blockchain rejected the transaction. Check the transaction on Solscan."
-        );
+        return {
+          confirmed: false,
+          failed: true,
+          confirmationStatus: "failed",
+          error: JSON.stringify(status.err),
+        };
       }
 
       if (
@@ -247,6 +295,7 @@ async function waitForConfirmation(connection, signature) {
       ) {
         return {
           confirmed: true,
+          failed: false,
           confirmationStatus:
             status.confirmationStatus || "finalized",
         };
@@ -256,10 +305,9 @@ async function waitForConfirmation(connection, signature) {
     await sleep(CONFIRMATION_POLL_INTERVAL);
   }
 
-  // The transaction may still confirm after this timeout.
-  // Do not report it as failed or automatically submit it again.
   return {
     confirmed: false,
+    failed: false,
     confirmationStatus: "pending",
   };
 }
@@ -294,6 +342,14 @@ export async function executeTrade({
     pool,
   });
 
+  await checkWalletBalance({
+    connection,
+    publicKey: wallet.publicKey,
+    transaction,
+    action,
+    amount,
+  });
+
   let signature;
 
   try {
@@ -307,13 +363,19 @@ export async function executeTrade({
     );
   } catch (error) {
     throw new Error(
-      error?.message || "Your wallet could not submit the transaction."
+      error?.message ||
+      "Your wallet could not submit the transaction."
     );
   }
 
   if (!signature) {
-    throw new Error("The wallet did not return a transaction signature.");
+    throw new Error(
+      "The wallet did not return a transaction signature."
+    );
   }
+
+  const explorerUrl =
+    `https://solscan.io/tx/${signature}`;
 
   let confirmation;
 
@@ -322,20 +384,26 @@ export async function executeTrade({
       connection,
       signature
     );
-  } catch {
+  } catch (error) {
     return {
       signature,
-      explorerUrl: `https://solscan.io/tx/${signature}`,
+      explorerUrl,
       confirmed: false,
       confirmationStatus: "unknown",
       message:
-        "The transaction was submitted, but confirmation could not be checked. Check Solscan before trying again.",
+        "The transaction was submitted, but its status could not be checked. Check Solscan before trying again.",
     };
+  }
+
+  if (confirmation.failed) {
+    throw new Error(
+      `Transaction failed on Solana. ${confirmation.error} Check the transaction on Solscan: ${explorerUrl}`
+    );
   }
 
   return {
     signature,
-    explorerUrl: `https://solscan.io/tx/${signature}`,
+    explorerUrl,
     confirmed: confirmation.confirmed,
     confirmationStatus: confirmation.confirmationStatus,
     message: confirmation.confirmed
