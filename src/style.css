@@ -1106,12 +1106,28 @@ select:focus-visible {
   display: flex;
   flex-wrap: wrap;
   justify-content: space-between;
+  align-items: center;
   gap: 12px;
   margin-top: 50px;
   padding-top: 19px;
   border-top: 1px solid var(--border);
   color: #777f90;
   font-size: 10px;
+}
+
+.footer-brand {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-weight: 700;
+  color: #e8eee9;
+}
+
+.footer-logo {
+  width: 22px;
+  height: 22px;
+  object-fit: contain;
+  border-radius: 6px;
 }
 
 /* TOKEN DETAIL PAGE */
