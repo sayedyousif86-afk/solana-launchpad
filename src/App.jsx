@@ -6,27 +6,12 @@ import {
 } from "@solana/wallet-adapter-react";
 import { WalletMultiButton } from "@solana/wallet-adapter-react-ui";
 import { Keypair, VersionedTransaction } from "@solana/web3.js";
-import bs58 from "bs58";
 
 import {
-  Search,
-  Plus,
-  TrendingUp,
-  Clock3,
-  Flame,
-  Menu,
-  X,
-  ArrowUpRight,
-  ArrowDownRight,
-  Rocket,
-  Wallet,
-  ImagePlus,
-  ShieldCheck,
-  Activity,
-  RefreshCw,
-  AlertCircle,
-  LoaderCircle,
-  BarChart3,
+  Search, Plus, TrendingUp, Clock3, Flame, Menu, X,
+  ArrowUpRight, ArrowDownRight, Rocket, Wallet, ImagePlus,
+  ShieldCheck, Activity, RefreshCw, AlertCircle,
+  LoaderCircle, BarChart3,
 } from "lucide-react";
 
 import useMarketData from "./hooks/useMarketData";
@@ -40,8 +25,9 @@ const NAV_ITEMS = [
   { id: "portfolio", label: "Portfolio", icon: Wallet },
 ];
 
-const API_BASE_URL =
-  "https://solana-launchpad.sayedyousif86.workers.dev";
+const API_BASE_URL = "https://solana-launchpad.sayedyousif86.workers.dev";
+const INITIAL_BUY_SOL = 0.001;
+const PRIORITY_FEE_SOL = 0.0005;
 
 function shortenAddress(address) {
   if (!address) return "Not available";
@@ -49,180 +35,95 @@ function shortenAddress(address) {
 }
 
 function hasNumericValue(value) {
-  return (
-    value !== null &&
-    value !== undefined &&
-    value !== "" &&
-    Number.isFinite(Number(value))
-  );
+  return value !== null && value !== undefined &&
+    value !== "" && Number.isFinite(Number(value));
 }
 
 function getNumericValue(...values) {
   for (const value of values) {
     if (value === null || value === undefined || value === "") continue;
-
     if (typeof value === "object") {
-      const nested =
-        value.h24 ??
-        value.H24 ??
-        value.usd ??
-        value.value ??
-        value.amount;
-
+      const nested = value.h24 ?? value.H24 ?? value.usd ??
+        value.value ?? value.amount;
       if (nested !== undefined && nested !== null) {
         const number = Number(nested);
         if (Number.isFinite(number)) return number;
       }
       continue;
     }
-
     const number = Number(value);
     if (Number.isFinite(number)) return number;
   }
-
   return null;
 }
 
 function formatUSD(value) {
   if (!hasNumericValue(value)) return "—";
-
   const number = Number(value);
-
   if (number === 0) return "$0";
-
   if (number < 0.000001) {
     return `$${number.toFixed(10).replace(/0+$/, "").replace(/\.$/, "")}`;
   }
-
   if (number < 0.01) {
     return `$${number.toFixed(8).replace(/0+$/, "").replace(/\.$/, "")}`;
   }
-
   if (number < 1) {
     return `$${number.toFixed(6).replace(/0+$/, "").replace(/\.$/, "")}`;
   }
-
   return number.toLocaleString("en-US", {
-    style: "currency",
-    currency: "USD",
-    maximumFractionDigits: 2,
+    style: "currency", currency: "USD", maximumFractionDigits: 2,
   });
 }
 
 function formatCompactUSD(value) {
   if (!hasNumericValue(value)) return "—";
-
   const number = Number(value);
-
-  if (number >= 1_000_000_000) {
-    return `$${(number / 1_000_000_000).toFixed(2)}B`;
-  }
-
-  if (number >= 1_000_000) {
-    return `$${(number / 1_000_000).toFixed(2)}M`;
-  }
-
-  if (number >= 1_000) {
-    return `$${(number / 1_000).toFixed(2)}K`;
-  }
-
+  if (number >= 1_000_000_000) return `$${(number / 1_000_000_000).toFixed(2)}B`;
+  if (number >= 1_000_000) return `$${(number / 1_000_000).toFixed(2)}M`;
+  if (number >= 1_000) return `$${(number / 1_000).toFixed(2)}K`;
   return formatUSD(number);
 }
 
 function formatChange(value) {
   if (!hasNumericValue(value)) return "—";
-
   const number = Number(value);
   return `${number > 0 ? "+" : ""}${number.toFixed(2)}%`;
 }
 
 function normalizeToken(token, status = "Market data") {
   if (!token) return null;
-
-  const address =
-    token.mint ||
-    token.address ||
-    token.tokenAddress ||
-    token.baseToken?.address ||
-    "";
-
-  const name =
-    token.name ||
-    token.baseToken?.name ||
-    "Unknown token";
-
-  const symbol =
-    token.symbol ||
-    token.baseToken?.symbol ||
-    "TOKEN";
-
-  const price = getNumericValue(
-    token.price,
-    token.priceUsd,
-    token.priceUsdValue
-  );
-
+  const address = token.mint || token.address || token.tokenAddress ||
+    token.baseToken?.address || "";
+  const name = token.name || token.baseToken?.name || "Unknown token";
+  const symbol = token.symbol || token.baseToken?.symbol || "TOKEN";
+  const price = getNumericValue(token.price, token.priceUsd, token.priceUsdValue);
   const marketCap = getNumericValue(
-    token.marketCap,
-    token.fdv,
-    token.fullyDilutedValuation
+    token.marketCap, token.fdv, token.fullyDilutedValuation
   );
-
   const volume = getNumericValue(
-    token.volume,
-    token.volume24h,
-    token.volume?.h24,
-    token.volume?.H24
+    token.volume, token.volume24h, token.volume?.h24, token.volume?.H24
   );
-
   const change = getNumericValue(
-    token.priceChange24h,
-    token.change,
-    token.priceChange?.h24,
-    token.priceChange?.H24
+    token.priceChange24h, token.change,
+    token.priceChange?.h24, token.priceChange?.H24
   );
-
-  const image =
-    token.image ||
-    token.imageUrl ||
-    token.icon ||
-    token.info?.imageUrl ||
-    token.baseToken?.image ||
-    token.baseToken?.info?.imageUrl ||
-    "";
-
+  const image = token.image || token.imageUrl || token.icon ||
+    token.info?.imageUrl || token.baseToken?.image ||
+    token.baseToken?.info?.imageUrl || "";
   const liquidity = getNumericValue(
-    token.liquidity,
-    token.liquidityUsd,
-    token.liquidity?.usd
+    token.liquidity, token.liquidityUsd, token.liquidity?.usd
   );
-
   return {
-    ...token,
-    address,
-    mint: address,
-    name,
-    symbol,
-    image,
-    price,
-    marketCap,
-    volume,
-    change,
-    priceChange24h: change,
-    liquidity,
-    url: token.url || token.dexUrl || "",
-    status,
-    description:
-      token.description ||
+    ...token, address, mint: address, name, symbol, image,
+    price, marketCap, volume, change, priceChange24h: change,
+    liquidity, url: token.url || token.dexUrl || "", status,
+    description: token.description ||
       "Live market information from available market data.",
   };
 }
 
 function hasTokenImage(token) {
-  return (
-    typeof token?.image === "string" &&
-    token.image.trim().length > 0
-  );
+  return typeof token?.image === "string" && token.image.trim().length > 0;
 }
 
 function Logo() {
@@ -248,32 +149,20 @@ function TokenAvatar({ token, size = 48 }) {
   const [imageFailed, setImageFailed] = useState(false);
   const image = token?.image;
 
-  useEffect(() => {
-    setImageFailed(false);
-  }, [image]);
+  useEffect(() => setImageFailed(false), [image]);
 
   const initial = (token?.symbol || token?.name || "?")
-    .trim()
-    .slice(0, 1)
-    .toUpperCase();
+    .trim().slice(0, 1).toUpperCase();
 
   return (
     <div
       className="token-avatar"
       style={{
-        width: size,
-        height: size,
-        minWidth: size,
-        minHeight: size,
-        position: "relative",
-        overflow: "hidden",
-        display: "grid",
-        placeItems: "center",
-        flexShrink: 0,
-        borderRadius: "50%",
+        width: size, height: size, minWidth: size, minHeight: size,
+        position: "relative", overflow: "hidden", display: "grid",
+        placeItems: "center", flexShrink: 0, borderRadius: "50%",
         background: "linear-gradient(145deg, #263b35, #111a19)",
-        color: "#a7f3d0",
-        fontWeight: 800,
+        color: "#a7f3d0", fontWeight: 800,
       }}
     >
       {image && !imageFailed ? (
@@ -286,17 +175,11 @@ function TokenAvatar({ token, size = 48 }) {
           referrerPolicy="no-referrer"
           onError={() => setImageFailed(true)}
           style={{
-            position: "absolute",
-            inset: 0,
-            width: "100%",
-            height: "100%",
-            objectFit: "cover",
-            display: "block",
+            position: "absolute", inset: 0, width: "100%",
+            height: "100%", objectFit: "cover", display: "block",
           }}
         />
-      ) : (
-        <span style={{ fontSize: size * 0.42 }}>{initial}</span>
-      )}
+      ) : <span style={{ fontSize: size * 0.42 }}>{initial}</span>}
     </div>
   );
 }
@@ -306,55 +189,29 @@ function TokenCard({ token, onSelect }) {
   const positive = hasChange && Number(token.change) >= 0;
 
   return (
-    <button
-      className="token-card"
-      onClick={() => onSelect(token)}
-      type="button"
-    >
+    <button className="token-card" onClick={() => onSelect(token)} type="button">
       <div className="token-card-top">
         <TokenAvatar token={token} />
-
         <div className="token-identity">
           <strong>{token.name}</strong>
           <span>${token.symbol}</span>
         </div>
-
         {hasChange && (
           <span className={`change ${positive ? "positive" : "negative"}`}>
-            {positive ? (
-              <ArrowUpRight size={14} />
-            ) : (
-              <ArrowDownRight size={14} />
-            )}
+            {positive ? <ArrowUpRight size={14} /> : <ArrowDownRight size={14} />}
             {formatChange(token.change)}
           </span>
         )}
       </div>
-
       <p className="token-description">{token.description}</p>
-
       <div className="token-card-stats">
-        <div>
-          <span>Market cap</span>
-          <strong>{formatCompactUSD(token.marketCap)}</strong>
-        </div>
-
-        <div>
-          <span>24h volume</span>
-          <strong>{formatCompactUSD(token.volume)}</strong>
-        </div>
-
-        <div>
-          <span>Liquidity</span>
-          <strong>{formatCompactUSD(token.liquidity)}</strong>
-        </div>
+        <div><span>Market cap</span><strong>{formatCompactUSD(token.marketCap)}</strong></div>
+        <div><span>24h volume</span><strong>{formatCompactUSD(token.volume)}</strong></div>
+        <div><span>Liquidity</span><strong>{formatCompactUSD(token.liquidity)}</strong></div>
       </div>
-
       <div className="token-card-footer">
         <span className="token-status">{token.status}</span>
-        <span className="view-token">
-          View token <ArrowUpRight size={14} />
-        </span>
+        <span className="view-token">View token <ArrowUpRight size={14} /></span>
       </div>
     </button>
   );
@@ -366,20 +223,14 @@ function TokenTable({ tokens, onSelect }) {
       <table className="token-table">
         <thead>
           <tr>
-            <th>Token</th>
-            <th>Price</th>
-            <th>Market cap</th>
-            <th>Volume</th>
-            <th>24h</th>
-            <th>Liquidity</th>
+            <th>Token</th><th>Price</th><th>Market cap</th>
+            <th>Volume</th><th>24h</th><th>Liquidity</th>
           </tr>
         </thead>
-
         <tbody>
           {tokens.map((token, index) => {
             const hasChange = hasNumericValue(token.change);
             const positive = hasChange && Number(token.change) >= 0;
-
             return (
               <tr
                 key={token.address || `${token.symbol}-${index}`}
@@ -388,29 +239,15 @@ function TokenTable({ tokens, onSelect }) {
                 <td>
                   <div className="table-token">
                     <TokenAvatar token={token} size={36} />
-                    <div>
-                      <strong>{token.name}</strong>
-                      <span>${token.symbol}</span>
-                    </div>
+                    <div><strong>{token.name}</strong><span>${token.symbol}</span></div>
                   </div>
                 </td>
-
                 <td>{formatUSD(token.price)}</td>
                 <td>{formatCompactUSD(token.marketCap)}</td>
                 <td>{formatCompactUSD(token.volume)}</td>
-
-                <td
-                  className={
-                    hasChange
-                      ? positive
-                        ? "positive"
-                        : "negative"
-                      : ""
-                  }
-                >
+                <td className={hasChange ? positive ? "positive" : "negative" : ""}>
                   {formatChange(token.change)}
                 </td>
-
                 <td>{formatCompactUSD(token.liquidity)}</td>
               </tr>
             );
@@ -437,17 +274,25 @@ function ErrorState({ message, onRetry }) {
       <AlertCircle size={34} />
       <h3>Market data unavailable</h3>
       <p>{message}</p>
-
-      <button
-        className="secondary-button"
-        onClick={onRetry}
-        type="button"
-      >
-        <RefreshCw size={16} />
-        Try again
+      <button className="secondary-button" onClick={onRetry} type="button">
+        <RefreshCw size={16} /> Try again
       </button>
     </div>
   );
+}
+
+async function readApiResponse(response, fallbackMessage) {
+  const text = await response.text();
+  let data;
+  try {
+    data = text ? JSON.parse(text) : {};
+  } catch {
+    throw new Error(`${fallbackMessage} The server returned an invalid response.`);
+  }
+  if (!response.ok || data.success === false) {
+    throw new Error(data.error || data.message || fallbackMessage);
+  }
+  return data;
 }
 
 function CreateToken() {
@@ -461,228 +306,182 @@ function CreateToken() {
   const [twitter, setTwitter] = useState("");
   const [telegram, setTelegram] = useState("");
   const [image, setImage] = useState(null);
-
   const [message, setMessage] = useState("");
   const [launching, setLaunching] = useState(false);
   const [uploadedData, setUploadedData] = useState(null);
   const [launchResult, setLaunchResult] = useState(null);
 
-  function handleImage(event) {
-    const file = event.target.files?.[0];
-    if (!file) return;
-
-    const allowedTypes = [
-      "image/png",
-      "image/jpeg",
-      "image/webp",
-    ];
-
-    if (!allowedTypes.includes(file.type)) {
-      setMessage("Only PNG, JPG and WEBP images are supported.");
-      setImage(null);
-      setUploadedData(null);
-      setLaunchResult(null);
-      return;
-    }
-
-    if (file.size > 5 * 1024 * 1024) {
-      setMessage("The image must be smaller than 5 MB.");
-      setImage(null);
-      setUploadedData(null);
-      setLaunchResult(null);
-      return;
-    }
-
-    setImage(file);
+  function resetResult() {
     setUploadedData(null);
     setLaunchResult(null);
     setMessage("");
   }
 
+  function handleImage(event) {
+    const file = event.target.files?.[0];
+    if (!file) return;
+
+    const allowedTypes = ["image/png", "image/jpeg", "image/webp"];
+    if (!allowedTypes.includes(file.type)) {
+      setMessage("Only PNG, JPG and WEBP images are supported.");
+      setImage(null);
+      setUploadedData(null);
+      setLaunchResult(null);
+      event.target.value = "";
+      return;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      setMessage("The image must be smaller than 5 MB.");
+      setImage(null);
+      setUploadedData(null);
+      setLaunchResult(null);
+      event.target.value = "";
+      return;
+    }
+    setImage(file);
+    resetResult();
+  }
+
   async function handleSubmit(event) {
     event.preventDefault();
-
     if (launching) return;
 
     if (!connected || !publicKey) {
       setMessage("Connect your Phantom wallet first.");
       return;
     }
-
     if (!name.trim() || !symbol.trim()) {
       setMessage("Enter a token name and symbol.");
       return;
     }
-
-    if (!/^[A-Z0-9]{1,10}$/.test(symbol.trim().toUpperCase())) {
+    const cleanSymbol = symbol.trim().toUpperCase();
+    if (!/^[A-Z0-9]{1,10}$/.test(cleanSymbol)) {
       setMessage("Symbol must contain 1–10 letters or numbers.");
       return;
     }
-
     if (!image) {
       setMessage("Choose a token image.");
       return;
     }
-
     if (description.trim().length > 500) {
       setMessage("Description cannot exceed 500 characters.");
       return;
     }
 
     setLaunching(true);
-    setMessage("Preparing token image and metadata...");
+    setMessage("Uploading token image and metadata...");
     setUploadedData(null);
     setLaunchResult(null);
 
     let mintKeypair = null;
 
     try {
-      // Upload image and metadata to R2.
       const formData = new FormData();
-
       formData.append("name", name.trim());
-      formData.append("symbol", symbol.trim().toUpperCase());
+      formData.append("symbol", cleanSymbol);
       formData.append("description", description.trim());
       formData.append("website", website.trim());
       formData.append("twitter", twitter.trim());
       formData.append("telegram", telegram.trim());
       formData.append("image", image);
 
-      const uploadResponse = await fetch(
-        `${API_BASE_URL}/api/token/metadata`,
-        {
-          method: "POST",
-          body: formData,
-        }
+      const uploadResponse = await fetch(`${API_BASE_URL}/api/token/metadata`, {
+        method: "POST",
+        body: formData,
+      });
+      const uploadResult = await readApiResponse(
+        uploadResponse, "Token metadata upload failed."
       );
 
-      const uploadResult = await uploadResponse.json();
-
-      if (!uploadResponse.ok || !uploadResult.success) {
-        throw new Error(
-          uploadResult.error || "Token metadata upload failed."
-        );
+      if (!uploadResult.uri || !uploadResult.imageUrl) {
+        throw new Error("R2 did not return the image and metadata URLs.");
       }
-
-      if (!uploadResult.uri) {
-        throw new Error("The metadata upload did not return a URI.");
-      }
-
       setUploadedData(uploadResult);
 
-      // Generate a new mint keypair locally.
-      setMessage("Generating token mint and preparing launch transaction...");
+      setMessage("Preparing Solana token creation transaction...");
 
+      // The mint keypair is generated and retained in this browser.
       mintKeypair = Keypair.generate();
 
-      // PumpPortal Local API create flow requires the base58-encoded
-      // 64-byte mint keypair secret. It is sent only for transaction
-      // construction. The keypair is retained locally for signing.
-      const mintSecret = bs58.encode(mintKeypair.secretKey);
+      // Only the mint PUBLIC ADDRESS is sent to the Worker.
+      // The mint secret key is never transmitted to the server.
+      const buildResponse = await fetch(`${API_BASE_URL}/api/token/build`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          publicKey: publicKey.toBase58(),
+          mint: mintKeypair.publicKey.toBase58(),
+          name: name.trim(),
+          symbol: cleanSymbol,
+          uri: uploadResult.uri,
+          amount: INITIAL_BUY_SOL,
+          denominatedInSol: "true",
+          slippage: 10,
+          priorityFee: PRIORITY_FEE_SOL,
+          pool: "pump",
+        }),
+      });
 
-      const buildResponse = await fetch(
-        `${API_BASE_URL}/api/token/build`,
-        {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify({
-            publicKey: publicKey.toBase58(),
-            mint: mintSecret,
-            name: name.trim(),
-            symbol: symbol.trim().toUpperCase(),
-            uri: uploadResult.uri,
-            amount: 0.001,
-            denominatedInSol: "true",
-            slippage: 10,
-            priorityFee: 0.0005,
-            pool: "pump",
-          }),
-        }
+      const buildResult = await readApiResponse(
+        buildResponse, "Could not build the token launch transaction."
       );
-
-      const buildResult = await buildResponse.json();
-
-      if (!buildResponse.ok || !buildResult.success) {
-        throw new Error(
-          buildResult.error || "Could not build the token launch transaction."
-        );
-      }
 
       if (!buildResult.transaction) {
-        throw new Error("The Worker did not return a transaction.");
+        throw new Error("The Worker did not return a launch transaction.");
       }
 
-      // Deserialize the returned versioned transaction.
-      const binaryTransaction = Uint8Array.from(
-        atob(buildResult.transaction),
-        (character) => character.charCodeAt(0)
-      );
-
-      const transaction = VersionedTransaction.deserialize(
-        binaryTransaction
-      );
-
-      // Verify the expected mint and creator wallet signers.
-      const requiredSignerCount =
-        transaction.message.header.numRequiredSignatures;
-
-      const requiredSigners =
-        transaction.message.staticAccountKeys.slice(
-          0,
-          requiredSignerCount
+      let binaryTransaction;
+      try {
+        const binary = atob(buildResult.transaction);
+        binaryTransaction = Uint8Array.from(
+          binary, (character) => character.charCodeAt(0)
         );
+      } catch {
+        throw new Error("The launch provider returned invalid transaction data.");
+      }
+
+      const transaction = VersionedTransaction.deserialize(binaryTransaction);
+
+      const requiredSignerCount = transaction.message.header.numRequiredSignatures;
+      const requiredSigners = transaction.message.staticAccountKeys.slice(
+        0, requiredSignerCount
+      );
 
       const mintIsRequired = requiredSigners.some(
         (key) => key.equals(mintKeypair.publicKey)
       );
-
       const walletIsRequired = requiredSigners.some(
         (key) => key.equals(publicKey)
       );
 
       if (!mintIsRequired || !walletIsRequired) {
         throw new Error(
-          "Transaction signer verification failed. Transaction was not sent."
+          "Launch transaction signer verification failed. Nothing was submitted."
         );
       }
 
-      // Sign with the newly generated token mint keypair.
+      // Sign the new mint locally. Phantom will sign for the creator wallet.
       transaction.sign([mintKeypair]);
 
-      // Phantom signs and submits using the connected creator wallet.
-      setMessage("Waiting for Phantom wallet approval...");
+      setMessage("Review and approve the launch transaction in Phantom.");
 
-      const signature = await sendTransaction(
-        transaction,
-        connection,
-        {
-          preflightCommitment: "confirmed",
-        }
-      );
+      const signature = await sendTransaction(transaction, connection, {
+        preflightCommitment: "confirmed",
+        skipPreflight: false,
+        maxRetries: 3,
+      });
 
-      setMessage(
-        "Transaction submitted. Waiting for Solana confirmation..."
-      );
+      setMessage("Transaction submitted. Waiting for Solana confirmation...");
 
-      // Confirm the submitted transaction.
-      const latestBlockhash = await connection.getLatestBlockhash(
-        "confirmed"
-      );
-
+      // Confirm the actual submitted signature.
       const confirmation = await connection.confirmTransaction(
-        {
-          signature,
-          blockhash: latestBlockhash.blockhash,
-          lastValidBlockHeight: latestBlockhash.lastValidBlockHeight,
-        },
+        signature,
         "confirmed"
       );
 
-      if (confirmation.value.err) {
+      if (confirmation.value?.err) {
         throw new Error(
-          `Solana transaction failed: ${JSON.stringify(
+          `Solana reported a transaction failure: ${JSON.stringify(
             confirmation.value.err
           )}. Check the transaction on Solscan.`
         );
@@ -696,19 +495,22 @@ function CreateToken() {
         solscan: `https://solscan.io/token/${mintAddress}`,
         transactionUrl: `https://solscan.io/tx/${signature}`,
       });
-
       setMessage("Token successfully created on Solana mainnet!");
     } catch (error) {
-      setMessage(
-        error?.message || "Token launch failed. Please try again."
-      );
+      const errorMessage = error?.message || "Token launch failed.";
+      if (
+        errorMessage.toLowerCase().includes("user rejected") ||
+        errorMessage.toLowerCase().includes("rejected the request")
+      ) {
+        setMessage("Transaction approval was cancelled in Phantom. No launch was submitted.");
+      } else {
+        setMessage(errorMessage);
+      }
     } finally {
-      // Clear the local secret key bytes when the operation ends.
       if (mintKeypair) {
         mintKeypair.secretKey.fill(0);
         mintKeypair = null;
       }
-
       setLaunching(false);
     }
   }
@@ -727,8 +529,8 @@ function CreateToken() {
           <div>
             <strong>Token hosting configured</strong>
             <p>
-              Token images and metadata are stored using your private
-              Cloudflare R2 bucket and served through HTTPS.
+              Token images and metadata are stored in Cloudflare R2 and served
+              through HTTPS.
             </p>
           </div>
         </div>
@@ -738,11 +540,7 @@ function CreateToken() {
             Token name
             <input
               value={name}
-              onChange={(event) => {
-                setName(event.target.value);
-                setUploadedData(null);
-                setLaunchResult(null);
-              }}
+              onChange={(event) => { setName(event.target.value); resetResult(); }}
               placeholder="Example: Moon Mission"
               maxLength={32}
               required
@@ -754,13 +552,8 @@ function CreateToken() {
             <input
               value={symbol}
               onChange={(event) => {
-                setSymbol(
-                  event.target.value
-                    .toUpperCase()
-                    .replace(/[^A-Z0-9]/g, "")
-                );
-                setUploadedData(null);
-                setLaunchResult(null);
+                setSymbol(event.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ""));
+                resetResult();
               }}
               placeholder="MOON"
               maxLength={10}
@@ -772,11 +565,7 @@ function CreateToken() {
             Description
             <textarea
               value={description}
-              onChange={(event) => {
-                setDescription(event.target.value);
-                setUploadedData(null);
-                setLaunchResult(null);
-              }}
+              onChange={(event) => { setDescription(event.target.value); resetResult(); }}
               placeholder="Describe your project..."
               rows={4}
               maxLength={500}
@@ -789,7 +578,6 @@ function CreateToken() {
               <ImagePlus size={24} />
               <span>{image ? image.name : "Choose an image"}</span>
               <small>PNG, JPG or WEBP — maximum 5 MB</small>
-
               <input
                 type="file"
                 accept="image/png,image/jpeg,image/webp"
@@ -805,11 +593,7 @@ function CreateToken() {
             Website
             <input
               value={website}
-              onChange={(event) => {
-                setWebsite(event.target.value);
-                setUploadedData(null);
-                setLaunchResult(null);
-              }}
+              onChange={(event) => { setWebsite(event.target.value); resetResult(); }}
               placeholder="https://yourwebsite.com"
             />
           </label>
@@ -818,11 +602,7 @@ function CreateToken() {
             X / Twitter
             <input
               value={twitter}
-              onChange={(event) => {
-                setTwitter(event.target.value);
-                setUploadedData(null);
-                setLaunchResult(null);
-              }}
+              onChange={(event) => { setTwitter(event.target.value); resetResult(); }}
               placeholder="https://x.com/yourproject"
             />
           </label>
@@ -831,22 +611,14 @@ function CreateToken() {
             Telegram
             <input
               value={telegram}
-              onChange={(event) => {
-                setTelegram(event.target.value);
-                setUploadedData(null);
-                setLaunchResult(null);
-              }}
+              onChange={(event) => { setTelegram(event.target.value); resetResult(); }}
               placeholder="https://t.me/yourproject"
             />
           </label>
 
           {message && (
             <div className="create-message" role="status">
-              {launchResult ? (
-                <ShieldCheck size={17} />
-              ) : (
-                <AlertCircle size={17} />
-              )}
+              {launchResult ? <ShieldCheck size={17} /> : <AlertCircle size={17} />}
               <span>{message}</span>
             </div>
           )}
@@ -857,28 +629,20 @@ function CreateToken() {
             disabled={launching || !connected}
           >
             {launching ? (
-              <>
-                <LoaderCircle size={17} className="loading-icon" />
-                Launching token...
-              </>
+              <><LoaderCircle size={17} className="loading-icon" /> Launching token...</>
             ) : (
-              <>
-                <Rocket size={17} />
-                Create token on Solana
-              </>
+              <><Rocket size={17} /> Create token on Solana</>
             )}
           </button>
 
           {!connected && (
-            <p className="form-note">
-              Connect your Phantom wallet before launching.
-            </p>
+            <p className="form-note">Connect your Phantom wallet before launching.</p>
           )}
 
           <p className="form-note">
-            This configuration includes an initial buy of 0.001 SOL.
-            Network fees and applicable transaction costs are additional.
-            Review the transaction in Phantom before approving it.
+            Initial buy: {INITIAL_BUY_SOL} SOL. Priority fee: {PRIORITY_FEE_SOL} SOL.
+            Network fees and any additional on-chain costs are extra. Review the
+            transaction and total cost in Phantom before approving.
           </p>
 
           {uploadedData && (
@@ -886,24 +650,8 @@ function CreateToken() {
               <ShieldCheck size={19} />
               <div>
                 <strong>Metadata uploaded to R2</strong>
-                <p>
-                  <a
-                    href={uploadedData.imageUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                  >
-                    Open token image
-                  </a>
-                </p>
-                <p>
-                  <a
-                    href={uploadedData.uri}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                  >
-                    Open token metadata
-                  </a>
-                </p>
+                <p><a href={uploadedData.imageUrl} target="_blank" rel="noopener noreferrer">Open token image</a></p>
+                <p><a href={uploadedData.uri} target="_blank" rel="noopener noreferrer">Open token metadata</a></p>
               </div>
             </div>
           )}
@@ -915,24 +663,8 @@ function CreateToken() {
                 <strong>Token created successfully</strong>
                 <p>Token address:</p>
                 <code>{launchResult.mint}</code>
-                <p>
-                  <a
-                    href={launchResult.solscan}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                  >
-                    View token on Solscan
-                  </a>
-                </p>
-                <p>
-                  <a
-                    href={launchResult.transactionUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                  >
-                    View launch transaction
-                  </a>
-                </p>
+                <p><a href={launchResult.solscan} target="_blank" rel="noopener noreferrer">View token on Solscan</a></p>
+                <p><a href={launchResult.transactionUrl} target="_blank" rel="noopener noreferrer">View launch transaction</a></p>
               </div>
             </div>
           )}
@@ -940,39 +672,17 @@ function CreateToken() {
       </div>
 
       <div className="launch-info-panel">
-        <div className="launch-info-icon">
-          <Rocket size={28} />
-        </div>
-
+        <div className="launch-info-icon"><Rocket size={28} /></div>
         <h2>Your project starts here.</h2>
-
-        <p>
-          Prepare your token identity, upload its metadata and
-          approve the launch transaction through Phantom.
-        </p>
-
+        <p>Prepare your token identity, upload its metadata and approve the launch transaction through Phantom.</p>
         <div className="launch-step">
-          <span>01</span>
-          <div>
-            <strong>Token details</strong>
-            <p>Name, symbol and description.</p>
-          </div>
+          <span>01</span><div><strong>Token details</strong><p>Name, symbol and description.</p></div>
         </div>
-
         <div className="launch-step">
-          <span>02</span>
-          <div>
-            <strong>Project identity</strong>
-            <p>Image and social links stored in R2.</p>
-          </div>
+          <span>02</span><div><strong>Project identity</strong><p>Image and social links stored in R2.</p></div>
         </div>
-
         <div className="launch-step">
-          <span>03</span>
-          <div>
-            <strong>Launch on Solana</strong>
-            <p>Mint keypair and Phantom transaction approval.</p>
-          </div>
+          <span>03</span><div><strong>Launch on Solana</strong><p>Mint keypair and Phantom transaction approval.</p></div>
         </div>
       </div>
     </div>
@@ -1002,48 +712,39 @@ export default function App() {
 
   useEffect(() => {
     const query = search.trim();
-
     if (!query) {
       clearSearch();
       return;
     }
-
-    const timer = setTimeout(() => {
-      searchMarket(query);
-    }, 450);
-
+    const timer = setTimeout(() => searchMarket(query), 450);
     return () => clearTimeout(timer);
   }, [search, searchMarket, clearSearch]);
 
   const trendingTokens = useMemo(
-    () =>
-      (topBoosted || [])
-        .map((token) => normalizeToken(token, "Top boosted"))
-        .filter((token) => token?.address && hasTokenImage(token)),
+    () => (topBoosted || [])
+      .map((token) => normalizeToken(token, "Top boosted"))
+      .filter((token) => token?.address && hasTokenImage(token)),
     [topBoosted]
   );
 
   const newTokens = useMemo(
-    () =>
-      (latestBoosted || [])
-        .map((token) => normalizeToken(token, "Latest boosted"))
-        .filter((token) => token?.address && hasTokenImage(token)),
+    () => (latestBoosted || [])
+      .map((token) => normalizeToken(token, "Latest boosted"))
+      .filter((token) => token?.address && hasTokenImage(token)),
     [latestBoosted]
   );
 
   const profileTokens = useMemo(
-    () =>
-      (latestProfiles || [])
-        .map((token) => normalizeToken(token, "Latest profile"))
-        .filter((token) => token?.address),
+    () => (latestProfiles || [])
+      .map((token) => normalizeToken(token, "Latest profile"))
+      .filter((token) => token?.address),
     [latestProfiles]
   );
 
   const searchedTokens = useMemo(
-    () =>
-      (searchResults || [])
-        .map((token) => normalizeToken(token, "Search result"))
-        .filter((token) => token?.address && hasTokenImage(token)),
+    () => (searchResults || [])
+      .map((token) => normalizeToken(token, "Search result"))
+      .filter((token) => token?.address && hasTokenImage(token)),
     [searchResults]
   );
 
@@ -1062,24 +763,16 @@ export default function App() {
 
   function openToken(token) {
     if (!token?.mint && !token?.address) return;
-
     setSelectedToken(token);
     setMobileMenu(false);
   }
 
   function renderDiscoveryPage() {
     if (selectedToken) {
-      return (
-        <TokenPage
-          token={selectedToken}
-          onBack={() => setSelectedToken(null)}
-        />
-      );
+      return <TokenPage token={selectedToken} onBack={() => setSelectedToken(null)} />;
     }
 
-    if (activePage === "create") {
-      return <CreateToken />;
-    }
+    if (activePage === "create") return <CreateToken />;
 
     if (activePage === "portfolio") {
       return (
@@ -1089,17 +782,14 @@ export default function App() {
             title="Portfolio"
             description="Your token holdings and wallet activity will appear here."
           />
-
           {!connected ? (
             <div className="empty-state">
-              <Wallet size={36} />
-              <h3>Connect your wallet</h3>
+              <Wallet size={36} /><h3>Connect your wallet</h3>
               <p>Connect a Solana wallet to view your portfolio.</p>
             </div>
           ) : (
             <div className="empty-state">
-              <ShieldCheck size={36} />
-              <h3>Wallet connected</h3>
+              <ShieldCheck size={36} /><h3>Wallet connected</h3>
               <p>{shortenAddress(publicKey?.toBase58())}</p>
               <p>Portfolio balances are not connected yet.</p>
             </div>
@@ -1116,44 +806,23 @@ export default function App() {
             title="Graduating tokens"
             description="Tokens approaching graduation will appear here when verified graduation data is connected."
           />
-
           <div className="empty-state">
-            <Rocket size={36} />
-            <h3>Graduation tracking not connected</h3>
-            <p>
-              We will not label tokens as graduating without reliable
-              launchpad curve and graduation data.
-            </p>
+            <Rocket size={36} /><h3>Graduation tracking not connected</h3>
+            <p>We will not label tokens as graduating without reliable launchpad curve and graduation data.</p>
           </div>
         </div>
       );
     }
 
     const isSearching = Boolean(search.trim());
-
     const heading = isSearching
-      ? {
-          eyebrow: "Market search",
-          title: "Search results",
-          description: `Results for "${search.trim()}".`,
-        }
+      ? { eyebrow: "Market search", title: "Search results", description: `Results for "${search.trim()}".` }
       : activePage === "new"
-        ? {
-            eyebrow: "Recently boosted",
-            title: "Latest tokens",
-            description: "Explore recently boosted token profiles.",
-          }
-        : {
-            eyebrow: "Discover projects",
-            title: "Trending tokens",
-            description:
-              "Explore the tokens currently appearing in the top boosted feed.",
-          };
+        ? { eyebrow: "Recently boosted", title: "Latest tokens", description: "Explore recently boosted token profiles." }
+        : { eyebrow: "Discover projects", title: "Trending tokens", description: "Explore the tokens currently appearing in the top boosted feed." };
 
     const displayTokens = isSearching ? searchedTokens : currentTokens;
-
-    const isInitialLoading =
-      loading && !isSearching && displayTokens.length === 0;
+    const isInitialLoading = loading && !isSearching && displayTokens.length === 0;
 
     return (
       <div className="page-content">
@@ -1167,7 +836,6 @@ export default function App() {
               { id: "graduating", label: "Graduating", icon: TrendingUp },
             ].map((item) => {
               const Icon = item.icon;
-
               return (
                 <button
                   key={item.id}
@@ -1175,8 +843,7 @@ export default function App() {
                   onClick={() => navigate(item.id)}
                   type="button"
                 >
-                  <Icon size={16} />
-                  {item.label}
+                  <Icon size={16} />{item.label}
                 </button>
               );
             })}
@@ -1184,99 +851,63 @@ export default function App() {
         )}
 
         {isSearching && searching && (
-          <div className="market-status">
-            <LoaderCircle size={15} />
-            Searching tokens...
-          </div>
+          <div className="market-status"><LoaderCircle size={15} /> Searching tokens...</div>
         )}
 
         {!isSearching && (
           <div className="market-toolbar">
             <span>{displayTokens.length} results with images</span>
-
-            <button
-              className="secondary-button"
-              onClick={refresh}
-              type="button"
-              disabled={loading}
-            >
-              <RefreshCw size={15} />
-              Refresh
+            <button className="secondary-button" onClick={refresh} type="button" disabled={loading}>
+              <RefreshCw size={15} /> Refresh
             </button>
           </div>
         )}
 
-        {isInitialLoading ? (
-          <LoadingState />
-        ) : error && displayTokens.length === 0 ? (
-          <ErrorState message={error} onRetry={refresh} />
-        ) : displayTokens.length > 0 ? (
-          <>
-            <div className="token-grid">
-              {displayTokens.map((token, index) => (
-                <TokenCard
-                  key={token.address || `${token.symbol}-${index}`}
-                  token={token}
-                  onSelect={openToken}
-                />
-              ))}
-            </div>
-
-            <div className="all-tokens-heading">
-              <div>
-                <h2>All tokens</h2>
-                <p>Tokens with available logos and market data</p>
-              </div>
-              <span>{displayTokens.length} results</span>
-            </div>
-
-            <TokenTable tokens={displayTokens} onSelect={openToken} />
-          </>
-        ) : (
-          <div className="empty-state">
-            {isSearching ? (
-              <Search size={30} />
-            ) : (
-              <BarChart3 size={30} />
-            )}
-
-            <h3>
-              {isSearching
-                ? "No matching tokens with images"
-                : "No tokens with images available"}
-            </h3>
-
-            <p>
-              {isSearching
-                ? "Try another token name, symbol or mint address."
-                : "Tokens without available logo images are hidden from this list."}
-            </p>
-          </div>
-        )}
-
-        {!isSearching &&
-          activePage === "trending" &&
-          profileTokens.length > 0 && (
+        {isInitialLoading ? <LoadingState /> :
+          error && displayTokens.length === 0 ? <ErrorState message={error} onRetry={refresh} /> :
+          displayTokens.length > 0 ? (
             <>
-              <div className="all-tokens-heading">
-                <div>
-                  <h2>Latest token profiles</h2>
-                  <p>Recently updated token profile listings</p>
-                </div>
-                <span>{profileTokens.length} results</span>
-              </div>
-
               <div className="token-grid">
-                {profileTokens.slice(0, 6).map((token, index) => (
+                {displayTokens.map((token, index) => (
                   <TokenCard
-                    key={token.address || `profile-${index}`}
+                    key={token.address || `${token.symbol}-${index}`}
                     token={token}
                     onSelect={openToken}
                   />
                 ))}
               </div>
+              <div className="all-tokens-heading">
+                <div><h2>All tokens</h2><p>Tokens with available logos and market data</p></div>
+                <span>{displayTokens.length} results</span>
+              </div>
+              <TokenTable tokens={displayTokens} onSelect={openToken} />
             </>
-          )}
+          ) : (
+            <div className="empty-state">
+              {isSearching ? <Search size={30} /> : <BarChart3 size={30} />}
+              <h3>{isSearching ? "No matching tokens with images" : "No tokens with images available"}</h3>
+              <p>{isSearching ? "Try another token name, symbol or mint address." : "Tokens without available logo images are hidden from this list."}</p>
+            </div>
+          )
+        }
+
+        {!isSearching && activePage === "trending" && profileTokens.length > 0 && (
+          <>
+            <div className="all-tokens-heading">
+              <div><h2>Latest token profiles</h2><p>Recently updated token profile listings</p></div>
+              <span>{profileTokens.length} results</span>
+            </div>
+            <div className="token-grid">
+              {profileTokens.slice(0, 6).map((token, index) => (
+                <TokenCard
+                  key={token.address || `profile-${index}`}
+                  token={token}
+                  onSelect={openToken}
+                />
+              ))}
+            </div>
+          </>
+        )}
       </div>
     );
   }
@@ -1292,40 +923,24 @@ export default function App() {
         >
           {mobileMenu ? <X size={21} /> : <Menu size={21} />}
         </button>
-
         <Logo />
-
         <div className="topbar-search">
           <Search size={17} />
-
           <input
             value={search}
-            onChange={(event) => {
-              setSearch(event.target.value);
-              setSelectedToken(null);
-            }}
+            onChange={(event) => { setSearch(event.target.value); setSelectedToken(null); }}
             placeholder="Search tokens..."
           />
-
           {search ? (
-            <button
-              type="button"
-              onClick={() => setSearch("")}
-              aria-label="Clear search"
-            >
+            <button type="button" onClick={() => setSearch("")} aria-label="Clear search">
               <X size={15} />
             </button>
-          ) : (
-            <span>⌘ K</span>
-          )}
+          ) : <span>⌘ K</span>}
         </div>
-
         <div className="topbar-actions">
           <div className={`connection-indicator ${connected ? "online" : ""}`}>
-            <span />
-            {connected ? "Connected" : "Wallet"}
+            <span />{connected ? "Connected" : "Wallet"}
           </div>
-
           <WalletMultiButton className="wallet-button" />
         </div>
       </header>
@@ -1333,58 +948,37 @@ export default function App() {
       <div className="main-layout">
         <aside className={`sidebar ${mobileMenu ? "mobile-open" : ""}`}>
           <div className="sidebar-label">MENU</div>
-
           {NAV_ITEMS.map((item) => {
             const Icon = item.icon;
-
             return (
               <button
                 key={item.id}
-                className={`nav-item ${
-                  activePage === item.id ? "active" : ""
-                }`}
+                className={`nav-item ${activePage === item.id ? "active" : ""}`}
                 onClick={() => navigate(item.id)}
                 type="button"
               >
-                <Icon size={19} />
-                <span>{item.label}</span>
+                <Icon size={19} /><span>{item.label}</span>
               </button>
             );
           })}
-
           <div className="sidebar-divider" />
           <div className="sidebar-label">NETWORK</div>
-
           <div className="network-card">
-            <div className="network-status">
-              <span />
-              Solana Mainnet
-            </div>
+            <div className="network-status"><span />Solana Mainnet</div>
             <small>Network selection</small>
           </div>
-
           <div className="sidebar-bottom">
-            <div className="sidebar-bottom-icon">
-              <ShieldCheck size={18} />
-            </div>
-            <div>
-              <strong>Wallet-first</strong>
-              <span>Your keys stay with you.</span>
-            </div>
+            <div className="sidebar-bottom-icon"><ShieldCheck size={18} /></div>
+            <div><strong>Wallet-first</strong><span>Your keys stay with you.</span></div>
           </div>
         </aside>
 
         <main className="content">
           <div className="network-banner">
             <Activity size={15} />
-            <span>
-              Live discovery data — prices and token information are supplied
-              by external market data feeds.
-            </span>
+            <span>Live discovery data — prices and token information are supplied by external market data feeds.</span>
           </div>
-
           {renderDiscoveryPage()}
-
           <footer className="app-footer">
             <span>Solana Launchpad</span>
             <span>Built on Solana</span>
