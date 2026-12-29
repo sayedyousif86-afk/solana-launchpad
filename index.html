@@ -7,17 +7,11 @@
     <meta name="theme-color" content="#080A10" />
 
     <title>Solana Launchpad</title>
-    <meta
-      name="description"
-      content="Launch, discover, and trade tokens on Solana."
-    />
+    <meta name="description" content="Launch, discover, and trade tokens on Solana." />
 
     <meta property="og:type" content="website" />
     <meta property="og:title" content="Solana Launchpad" />
-    <meta
-      property="og:description"
-      content="Launch, discover, and trade tokens on Solana."
-    />
+    <meta property="og:description" content="Launch, discover, and trade tokens on Solana." />
 
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
 
@@ -26,9 +20,7 @@
         box-sizing: border-box;
       }
 
-      html,
-      body,
-      #root {
+      html, body, #root {
         width: 100%;
         min-height: 100%;
         margin: 0;
@@ -43,16 +35,12 @@
         min-height: 100vh;
         background: #080a10;
         color: #f5f5f7;
-        font-family:
-          Inter, ui-sans-serif, system-ui, -apple-system,
+        font-family: Inter, ui-sans-serif, system-ui, -apple-system,
           BlinkMacSystemFont, "Segoe UI", sans-serif;
         -webkit-font-smoothing: antialiased;
       }
 
-      button,
-      input,
-      textarea,
-      select {
+      button, input, textarea, select {
         font: inherit;
       }
 
@@ -70,36 +58,343 @@
         flex-direction: column;
       }
 
-      /* Trade percentage controls */
-      .trade-percentage-controls {
-        display: grid;
-        grid-template-columns: repeat(4, 1fr);
-        gap: 8px;
-        margin: 10px 0 16px;
+      /* Trade panel */
+      .trade-panel {
+        width: 100%;
+        min-width: 0;
+        padding: 20px !important;
+        border: 1px solid #292e3b !important;
+        border-radius: 16px !important;
+        background: #11151f !important;
+        color: #f5f7fb !important;
+        overflow: hidden;
       }
 
-      .trade-percentage-controls button {
-        padding: 10px 6px;
-        border: 1px solid var(--border-color, #303030);
-        border-radius: 8px;
-        background: transparent;
-        color: inherit;
-        cursor: pointer;
-        font-weight: 600;
+      .trade-panel-header {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 12px;
+        margin-bottom: 20px;
       }
 
-      .trade-percentage-controls button.active {
-        border-color: #16a36a;
-        background: rgba(22, 163, 106, 0.15);
-        color: #20c982;
+      .trade-panel-header h2 {
+        margin: 0 0 5px;
+        color: #ffffff !important;
+        font-size: 19px;
+        font-weight: 750;
       }
 
-      .trade-percentage-controls button:disabled {
-        opacity: 0.5;
+      .trade-panel-header p {
+        margin: 0;
+        color: #9ca7b8 !important;
+        font-size: 12px;
+        line-height: 1.5;
+      }
+
+      .trade-panel-header > svg {
+        flex-shrink: 0;
+        color: #8da7ff !important;
+      }
+
+      /* Buy and sell tabs */
+      .trade-tabs {
+        display: grid !important;
+        grid-template-columns: 1fr 1fr;
+        gap: 8px !important;
+        margin: 0 0 22px !important;
+        padding: 5px !important;
+        border: 1px solid #292e3b;
+        border-radius: 12px;
+        background: #090d16 !important;
+      }
+
+      .trade-tabs button {
+        min-height: 43px;
+        border: 1px solid transparent !important;
+        border-radius: 9px !important;
+        background: transparent !important;
+        color: #aeb8c8 !important;
+        font-size: 14px;
+        font-weight: 750;
+        transition: background .15s ease, color .15s ease;
+      }
+
+      .trade-tabs button.buy-tab.active {
+        background: #2563eb !important;
+        border-color: #3b82f6 !important;
+        color: #ffffff !important;
+      }
+
+      .trade-tabs button.sell-tab.active {
+        background: #dc3545 !important;
+        border-color: #ef5363 !important;
+        color: #ffffff !important;
+      }
+
+      .trade-tabs button:disabled {
+        opacity: .6;
         cursor: not-allowed;
       }
 
-      /* Token bonding curve status */
+      .trade-form {
+        display: flex;
+        flex-direction: column;
+        gap: 0;
+        width: 100%;
+      }
+
+      .trade-field-heading {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 8px;
+        margin: 0 0 9px;
+      }
+
+      .trade-field-heading label {
+        color: #dce3ef !important;
+        font-size: 13px;
+        font-weight: 650;
+      }
+
+      .trade-field-heading span {
+        color: #8d9bb0 !important;
+        font-size: 12px;
+      }
+
+      /* Amount input */
+      .trade-amount-input {
+        display: flex !important;
+        align-items: center;
+        gap: 10px;
+        width: 100%;
+        min-height: 58px;
+        padding: 0 15px !important;
+        border: 1px solid #343c4c !important;
+        border-radius: 11px !important;
+        background: #090d16 !important;
+      }
+
+      .trade-amount-input:focus-within {
+        border-color: #3b82f6 !important;
+      }
+
+      .trade-amount-input input {
+        flex: 1;
+        width: 0;
+        min-width: 0;
+        padding: 14px 0 !important;
+        border: 0 !important;
+        outline: none !important;
+        background: transparent !important;
+        color: #ffffff !important;
+        font-size: 21px !important;
+        font-weight: 700;
+      }
+
+      .trade-amount-input input::placeholder {
+        color: #647084 !important;
+        opacity: 1;
+      }
+
+      .trade-amount-input > span {
+        flex-shrink: 0;
+        color: #aab7cb !important;
+        font-size: 12px;
+        font-weight: 750;
+      }
+
+      /* Sell percentages */
+      .trade-percentage-controls {
+        display: grid !important;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        gap: 7px !important;
+        margin: 12px 0 20px !important;
+      }
+
+      .trade-percentage-controls button {
+        min-width: 0;
+        min-height: 37px;
+        padding: 7px 3px !important;
+        border: 1px solid #343c4c !important;
+        border-radius: 8px !important;
+        background: #171d2a !important;
+        color: #dce3ef !important;
+        font-size: 12px;
+        font-weight: 700;
+      }
+
+      .trade-percentage-controls button.active {
+        border-color: #3b82f6 !important;
+        background: rgba(37, 99, 235, .2) !important;
+        color: #8db5ff !important;
+      }
+
+      .trade-percentage-controls button:disabled {
+        opacity: .5;
+        cursor: not-allowed;
+      }
+
+      /* Slippage */
+      .trade-slippage-heading {
+        margin-top: 18px !important;
+      }
+
+      .trade-slippage-select {
+        display: block;
+        width: 100%;
+        min-height: 45px;
+        padding: 0 12px !important;
+        border: 1px solid #343c4c !important;
+        border-radius: 9px !important;
+        outline: none;
+        background: #090d16 !important;
+        color: #ffffff !important;
+        font-size: 13px;
+      }
+
+      .trade-slippage-select option {
+        background: #11151f;
+        color: #ffffff;
+      }
+
+      /* Wallet status: separate from trade button */
+      .trade-wallet-status {
+        display: flex !important;
+        align-items: center;
+        gap: 10px;
+        width: 100%;
+        min-height: 45px;
+        margin: 18px 0 12px !important;
+        padding: 11px 12px !important;
+        border: 1px solid #343c4c !important;
+        border-radius: 9px !important;
+        background: #090d16 !important;
+        color: #c1cada !important;
+        font-size: 12px !important;
+        line-height: 1.45;
+        overflow-wrap: anywhere;
+      }
+
+      .trade-wallet-status svg {
+        flex-shrink: 0;
+      }
+
+      .trade-wallet-status.connected {
+        border-color: rgba(22, 163, 106, .4) !important;
+        color: #54d6a0 !important;
+      }
+
+      .trade-wallet-status.disconnected {
+        border-color: #424b5d !important;
+        color: #b8c2d2 !important;
+      }
+
+      /* Main buy/sell action */
+      .trade-submit-button {
+        display: flex !important;
+        justify-content: center !important;
+        align-items: center !important;
+        gap: 9px !important;
+        width: 100% !important;
+        min-height: 51px !important;
+        margin: 0 !important;
+        padding: 13px 16px !important;
+        border: 1px solid transparent !important;
+        border-radius: 10px !important;
+        color: #ffffff !important;
+        font-size: 15px !important;
+        font-weight: 800 !important;
+        line-height: 1.3;
+        text-align: center;
+        white-space: normal;
+        transition: filter .15s ease, opacity .15s ease;
+      }
+
+      .trade-submit-button.buy-button {
+        background: #2563eb !important;
+        border-color: #3b82f6 !important;
+        color: #ffffff !important;
+      }
+
+      .trade-submit-button.sell-button {
+        background: #dc3545 !important;
+        border-color: #ef5363 !important;
+        color: #ffffff !important;
+      }
+
+      .trade-submit-button:hover:not(:disabled) {
+        filter: brightness(1.12);
+      }
+
+      .trade-submit-button:disabled {
+        background: #30394a !important;
+        border-color: #3a4559 !important;
+        color: #d1d8e4 !important;
+        opacity: .8;
+        cursor: not-allowed;
+      }
+
+      /* Feedback */
+      .trade-message,
+      .trade-error {
+        display: flex;
+        align-items: flex-start;
+        gap: 9px;
+        margin-top: 14px;
+        padding: 12px;
+        border-radius: 9px;
+        font-size: 12px;
+        line-height: 1.5;
+        overflow-wrap: anywhere;
+      }
+
+      .trade-message svg,
+      .trade-error svg {
+        flex-shrink: 0;
+      }
+
+      .trade-message.success {
+        background: rgba(22, 163, 106, .13);
+        color: #54d6a0 !important;
+      }
+
+      .trade-message.error,
+      .trade-error {
+        background: rgba(220, 53, 69, .13);
+        color: #ff929d !important;
+      }
+
+      .trade-message.pending {
+        background: rgba(59, 130, 246, .12);
+        color: #a8c7ff !important;
+      }
+
+      .trade-explorer-link {
+        display: flex;
+        align-items: center;
+        gap: 7px;
+        margin-top: 13px;
+        color: #8db5ff !important;
+        font-size: 12px;
+        font-weight: 650;
+      }
+
+      .trade-disclaimer {
+        margin: 17px 0 0 !important;
+        color: #8792a5 !important;
+        font-size: 11px !important;
+        line-height: 1.65;
+      }
+
+      .trade-panel button:focus-visible,
+      .trade-panel input:focus-visible,
+      .trade-panel select:focus-visible {
+        outline: 2px solid #60a5fa !important;
+        outline-offset: 2px;
+      }
+
       .token-curve-status {
         display: flex;
         align-items: center;
@@ -114,26 +409,38 @@
       }
 
       .token-curve-status span {
-        opacity: 0.7;
+        opacity: .7;
       }
 
-      /* Graduated token message */
       .token-graduated-message {
         margin-top: 16px;
         padding: 12px;
         border-radius: 9px;
-        background: rgba(22, 163, 106, 0.12);
+        background: rgba(22, 163, 106, .12);
         color: #20c982;
         font-size: 13px;
         line-height: 1.5;
       }
 
-      /* Trade pending message */
       .trade-message.pending {
         display: flex;
         align-items: flex-start;
         gap: 9px;
         line-height: 1.5;
+      }
+
+      @media (max-width: 480px) {
+        .trade-panel {
+          padding: 16px !important;
+        }
+
+        .trade-panel-header h2 {
+          font-size: 18px;
+        }
+
+        .trade-amount-input input {
+          font-size: 19px !important;
+        }
       }
     </style>
   </head>
