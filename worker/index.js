@@ -2,11 +2,16 @@
 const PUMPPORTAL_LOCAL_URL = "https://pumpportal.fun/api/trade-local";
 const APP_ORIGIN = "https://solana-launchpad.sayedyousif86.workers.dev";
 
-// PumpingHub platform treasury wallet.
+// PumpingHub treasury wallet.
 const PLATFORM_TREASURY =
   "FrJz8aMQtC3NhVXghz7tsbbauTiM2ocWLb7PiwwCHhLn";
 
+// Platform fees.
 const PLATFORM_CREATION_FEE_USD = 1;
+const PLATFORM_BUY_FEE_BPS = 45;
+const PLATFORM_SELL_FEE_BPS = 45;
+
+const PLATFORM_TRADING_FEE_PERCENT = 0.45;
 
 const ALLOWED_POOLS = new Set([
   "pump",
@@ -67,8 +72,22 @@ function encodeBase64(buffer) {
   return btoa(binary);
 }
 
+function getTradingFee(action) {
+  const isBuy = action === "buy";
+
+  return {
+    action,
+    feeBps: isBuy
+      ? PLATFORM_BUY_FEE_BPS
+      : PLATFORM_SELL_FEE_BPS,
+    feePercent: PLATFORM_TRADING_FEE_PERCENT,
+    treasury: PLATFORM_TREASURY,
+    currency: "SOL",
+    collection: "frontend_transaction",
+  };
+}
+
 // Calculates the US$1 creation fee using the current SOL/USD price.
-// If the price service is unavailable, token creation fails safely.
 async function getCreationFeeQuote() {
   const response = await fetch(
     "https://api.coingecko.com/api/v3/simple/price?ids=solana&vs_currencies=usd",
@@ -529,7 +548,6 @@ async function buildTokenCreation(request, headers) {
     }, 400, headers);
   }
 
-  // Obtain the creation fee quote before building the launch transaction.
   let creationFee;
 
   try {
@@ -601,8 +619,6 @@ async function buildTokenCreation(request, headers) {
     return json({
       success: true,
       transaction: encodeBase64(transaction),
-
-      // The frontend must add this transfer to the launch transaction.
       creationFee,
     }, 200, headers);
   } catch (error) {
@@ -694,6 +710,10 @@ async function buildTrade(request, headers) {
     return json({
       success: true,
       transaction: encodeBase64(transaction),
+
+      // Frontend must add the fee transfer to the same signed transaction.
+      // For sells, calculate this from actual SOL proceeds.
+      tradeFee: getTradingFee(body.action),
     }, 200, headers);
   } catch (error) {
     console.error("PumpPortal trade request failed:", error);
@@ -709,7 +729,6 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url);
 
-    // Public token image and metadata files.
     if (
       request.method === "GET" &&
       url.pathname.startsWith("/token-assets/")
@@ -720,7 +739,6 @@ export default {
     const origin = request.headers.get("Origin");
     const headers = headersFor(origin);
 
-    // Restrict API access to the configured application origin.
     if (origin && origin !== APP_ORIGIN) {
       return json({
         success: false,
@@ -728,7 +746,6 @@ export default {
       }, 403, headers);
     }
 
-    // CORS preflight.
     if (request.method === "OPTIONS") {
       if (origin !== APP_ORIGIN) {
         return new Response(null, {
@@ -743,21 +760,30 @@ export default {
       });
     }
 
-    // API health check.
     if (
       request.method === "GET" &&
       url.pathname === "/api/health"
     ) {
       return json({
         status: "ok",
-        service: "Solana Launchpad API",
+        service: "PumpingHub API",
         trading: "available",
         tokenImageStorage: env.TOKEN_ASSETS
           ? "configured"
           : "not-configured",
-        creationFee: {
-          amountUsd: PLATFORM_CREATION_FEE_USD,
-          currency: "SOL",
+        fees: {
+          creation: {
+            amountUsd: PLATFORM_CREATION_FEE_USD,
+            currency: "SOL",
+          },
+          buy: {
+            feeBps: PLATFORM_BUY_FEE_BPS,
+            feePercent: PLATFORM_TRADING_FEE_PERCENT,
+          },
+          sell: {
+            feeBps: PLATFORM_SELL_FEE_BPS,
+            feePercent: PLATFORM_TRADING_FEE_PERCENT,
+          },
           treasury: PLATFORM_TREASURY,
         },
       }, 200, headers);
@@ -788,4 +814,3 @@ export default {
     }, 404, headers);
   },
 };
-
