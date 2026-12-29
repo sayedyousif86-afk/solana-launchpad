@@ -2,28 +2,21 @@
 import {
   BaseMessageSignerWalletAdapter,
   WalletReadyState,
-  WalletName,
 } from "@solana/wallet-adapter-base";
 
-import {
-  PublicKey,
-  VersionedTransaction,
-  Transaction,
-} from "@solana/web3.js";
+import { PublicKey } from "@solana/web3.js";
 
 import {
   connectPhantomSafari,
   getPhantomSafariSession,
-  signPhantomSafariTransaction,
   disconnectPhantomSafari,
 } from "./phantomSafari.js";
 
-export const PhantomSafariWalletName = "Phantom Safari";
-
 export class PhantomSafariAdapter extends BaseMessageSignerWalletAdapter {
-  name = PhantomSafariWalletName;
+  name = "Phantom Safari";
   url = "https://phantom.com/";
   icon = "https://phantom.com/img/phantom-logo.svg";
+
   supportedTransactionVersions = new Set(["legacy", 0]);
 
   _publicKey = null;
@@ -47,24 +40,41 @@ export class PhantomSafariAdapter extends BaseMessageSignerWalletAdapter {
   }
 
   async connect() {
-    if (this._connecting) return;
-
-    const existing = getPhantomSafariSession();
-
-    if (existing?.publicKey) {
-      this._publicKey = existing.publicKey;
-      this._connected = true;
-      this.emit("connect", this._publicKey);
-      return;
-    }
+    if (this._connecting || this._connected) return;
 
     this._connecting = true;
 
     try {
+      const session = getPhantomSafariSession();
+
+      if (session?.publicKey) {
+        this._publicKey = session.publicKey instanceof PublicKey
+          ? session.publicKey
+          : new PublicKey(session.publicKey);
+
+        this._connected = true;
+        this.emit("connect", this._publicKey);
+        return;
+      }
+
       connectPhantomSafari();
-    } finally {
+    } catch (error) {
       this._connecting = false;
+      throw error;
     }
+  }
+
+  async autoConnect() {
+    const session = getPhantomSafariSession();
+
+    if (!session?.publicKey) return;
+
+    this._publicKey = session.publicKey instanceof PublicKey
+      ? session.publicKey
+      : new PublicKey(session.publicKey);
+
+    this._connected = true;
+    this.emit("connect", this._publicKey);
   }
 
   async disconnect() {
@@ -72,51 +82,32 @@ export class PhantomSafariAdapter extends BaseMessageSignerWalletAdapter {
 
     this._publicKey = null;
     this._connected = false;
+    this._connecting = false;
 
     this.emit("disconnect");
   }
 
-  async sendTransaction(transaction, connection, options = {}) {
-    if (!this._connected || !this._publicKey) {
-      throw new Error("Connect Phantom first.");
-    }
-
-    if (
-      !(transaction instanceof Transaction) &&
-      !(transaction instanceof VersionedTransaction)
-    ) {
-      throw new Error("Unsupported Solana transaction.");
-    }
-
-    return signPhantomSafariTransaction(
-      transaction,
-      connection,
-      options
+  async signTransaction() {
+    throw new Error(
+      "Phantom Safari transaction signing is not enabled yet."
     );
   }
 
-  async signTransaction(transaction) {
-    if (!this._connected || !this._publicKey) {
-      throw new Error("Connect Phantom first.");
-    }
-
-    return signPhantomSafariTransaction(transaction);
+  async signAllTransactions() {
+    throw new Error(
+      "Phantom Safari transaction signing is not enabled yet."
+    );
   }
 
   async signMessage() {
     throw new Error(
-      "Message signing is not implemented for this wallet."
+      "Phantom Safari message signing is not enabled yet."
     );
   }
 
-  async autoConnect() {
-    const existing = getPhantomSafariSession();
-
-    if (!existing?.publicKey) return;
-
-    this._publicKey = existing.publicKey;
-    this._connected = true;
-
-    this.emit("connect", this._publicKey);
+  async sendTransaction() {
+    throw new Error(
+      "Trading is disabled until Safari transaction recovery is integrated."
+    );
   }
 }
