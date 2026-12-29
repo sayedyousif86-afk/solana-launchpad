@@ -18,7 +18,7 @@ import {
 import TradePanel from "./TradePanel";
 import { getTokenMarket } from "../lib/marketData";
 
-const RPC_URL = "https://api.mainnet-beta.solana.com";
+const RPC_URL = "https://solana-rpc.publicnode.com";
 
 const PUMP_PROGRAM_ID = new PublicKey(
   "6EF8rrecthR5Dkzon8Nwu78hRvfCKubJ14M5uBEwF6P"
