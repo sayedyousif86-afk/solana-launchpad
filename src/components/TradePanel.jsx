@@ -7,6 +7,7 @@ import {
   AlertCircle,
   CheckCircle2,
   Clock3,
+  Wallet,
 } from "lucide-react";
 import useTrading from "../hooks/useTrading";
 
@@ -97,8 +98,11 @@ export default function TradePanel({ mint }) {
   return (
     <section className="trade-panel">
       <div className="trade-panel-header">
-        <h2>Trade token</h2>
-        <ArrowDownUp size={19} />
+        <div>
+          <h2>Trade token</h2>
+          <p>Swap directly on Solana</p>
+        </div>
+        <ArrowDownUp size={20} />
       </div>
 
       <div className="trade-tabs">
@@ -130,9 +134,12 @@ export default function TradePanel({ mint }) {
       </div>
 
       <form onSubmit={handleTrade} className="trade-form">
-        <label htmlFor="trade-amount">
-          {isBuy ? "Amount to spend" : "Token amount"}
-        </label>
+        <div className="trade-field-heading">
+          <label htmlFor="trade-amount">
+            {isBuy ? "You pay" : "Amount to sell"}
+          </label>
+          <span>{isBuy ? "SOL" : "TOKEN"}</span>
+        </div>
 
         <div className="trade-amount-input">
           <input
@@ -150,14 +157,18 @@ export default function TradePanel({ mint }) {
             disabled={loading}
             required
           />
-
           <span>{isBuy ? "SOL" : "TOKEN"}</span>
         </div>
 
-        <label htmlFor="trade-slippage">Slippage tolerance</label>
+        <div className="trade-field-heading trade-slippage-heading">
+          <label htmlFor="trade-slippage">
+            Slippage tolerance
+          </label>
+        </div>
 
         <select
           id="trade-slippage"
+          className="trade-slippage-select"
           value={slippage}
           onChange={(event) => setSlippage(event.target.value)}
           disabled={loading}
@@ -170,7 +181,9 @@ export default function TradePanel({ mint }) {
 
         <button
           type="submit"
-          className={`trade-submit-button ${isBuy ? "buy-button" : "sell-button"}`}
+          className={`trade-submit-button ${
+            isBuy ? "buy-button" : "sell-button"
+          }`}
           disabled={loading || !mint}
         >
           {loading ? (
@@ -184,17 +197,21 @@ export default function TradePanel({ mint }) {
         </button>
       </form>
 
-      {!connected && (
-        <div className="trade-wallet-notice">
-          Connect your wallet to start trading.
-        </div>
-      )}
+      <div
+        className={`trade-wallet-status ${
+          connected ? "connected" : "disconnected"
+        }`}
+      >
+        <Wallet size={16} />
+        <span>
+          {connected
+            ? "Wallet connected"
+            : "Connect your wallet to start trading."}
+        </span>
+      </div>
 
       {message && (
-        <div
-          className={`trade-message ${tradeStatus}`}
-          role="status"
-        >
+        <div className={`trade-message ${tradeStatus}`} role="status">
           {tradeStatus === "success" && <CheckCircle2 size={17} />}
           {tradeStatus === "pending" && <Clock3 size={17} />}
           {tradeStatus === "error" && <AlertCircle size={17} />}
