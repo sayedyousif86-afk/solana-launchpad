@@ -22,7 +22,7 @@ export default function useTrading() {
   const [lastTrade, setLastTrade] = useState(null);
 
   const tradeInProgress = useRef(false);
-  const mounted = useRef(true);
+  const mounted = useRef(false);
 
   useEffect(() => {
     mounted.current = true;
@@ -68,6 +68,17 @@ export default function useTrading() {
         throw new Error(message);
       }
 
+      if (typeof wallet.sendTransaction !== "function") {
+        const message =
+          "Your connected wallet does not support transaction signing.";
+
+        if (mounted.current) {
+          setError(message);
+        }
+
+        throw new Error(message);
+      }
+
       tradeInProgress.current = true;
 
       if (mounted.current) {
@@ -91,7 +102,8 @@ export default function useTrading() {
           pool,
         });
 
-        const currentWallet = wallet.publicKey?.toBase58();
+        const currentWalletAddress =
+          wallet.publicKey?.toBase58();
 
         const tradeRecord = {
           ...result,
@@ -106,15 +118,16 @@ export default function useTrading() {
           setLastTrade(tradeRecord);
         }
 
-        if (currentWallet !== walletAddress) {
+        if (currentWalletAddress !== walletAddress) {
           throw new Error(
-            "Your wallet changed while the trade was processing. Check the transaction on Solscan."
+            "Your wallet changed while the trade was processing. Check the transaction on Solscan before trying again."
           );
         }
 
         return tradeRecord;
       } catch (err) {
-        const message = err?.message || "Trade failed.";
+        const message =
+          err?.message || "Trade failed.";
 
         if (mounted.current) {
           setError(message);
