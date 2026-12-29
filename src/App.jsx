@@ -1,4 +1,5 @@
-import React, { useMemo, useState } from "react";
+
+import React, { useEffect, useMemo, useState } from "react";
 import { useWallet } from "@solana/wallet-adapter-react";
 import { WalletMultiButton } from "@solana/wallet-adapter-react-ui";
 import {
@@ -11,100 +12,28 @@ import {
   X,
   Copy,
   ExternalLink,
-  ChevronDown,
   ArrowUpRight,
   ArrowDownRight,
-  BarChart3,
-  CircleDollarSign,
   Rocket,
   Wallet,
   ImagePlus,
-  Settings,
-  Globe,
   ShieldCheck,
   Activity,
   ChartNoAxesCombined,
+  RefreshCw,
+  AlertCircle,
+  LoaderCircle,
+  BarChart3,
 } from "lucide-react";
 
+import useMarketData from "./hooks/useMarketData";
+
 const COLORS = {
-  background: "#08090d",
-  surface: "#101218",
-  card: "#141720",
-  border: "#252936",
-  text: "#f5f6fa",
-  muted: "#9298a7",
   purple: "#8b6cff",
   green: "#31d69a",
   red: "#ff647c",
+  muted: "#9298a7",
 };
-
-const SAMPLE_TOKENS = [
-  {
-    symbol: "MOON",
-    name: "Moon Mission",
-    address: "Mo0n111111111111111111111111111111111111111",
-    price: "$0.00042",
-    marketCap: "$42.8K",
-    volume: "$18.4K",
-    change: "+24.8%",
-    holders: 384,
-    status: "Trending",
-    color: "#8266ff",
-    description: "The next mission starts here.",
-  },
-  {
-    symbol: "CATX",
-    name: "Cat X",
-    address: "CatX111111111111111111111111111111111111111",
-    price: "$0.00128",
-    marketCap: "$128K",
-    volume: "$52.1K",
-    change: "+18.2%",
-    holders: 1290,
-    status: "Trending",
-    color: "#f4a261",
-    description: "The internet belongs to cats.",
-  },
-  {
-    symbol: "SOLBOY",
-    name: "Sol Boy",
-    address: "So1B111111111111111111111111111111111111111",
-    price: "$0.000089",
-    marketCap: "$8.9K",
-    volume: "$3.2K",
-    change: "+8.6%",
-    holders: 92,
-    status: "New",
-    color: "#31d69a",
-    description: "Born on Solana.",
-  },
-  {
-    symbol: "PEPPER",
-    name: "Pepper Coin",
-    address: "PepP111111111111111111111111111111111111111",
-    price: "$0.00210",
-    marketCap: "$210K",
-    volume: "$96.5K",
-    change: "-4.3%",
-    holders: 2180,
-    status: "Graduating",
-    color: "#ff647c",
-    description: "A little spice for the blockchain.",
-  },
-  {
-    symbol: "FROG",
-    name: "Frog Club",
-    address: "Fr0g111111111111111111111111111111111111111",
-    price: "$0.00031",
-    marketCap: "$31K",
-    volume: "$11.8K",
-    change: "+12.5%",
-    holders: 265,
-    status: "New",
-    color: "#75c96b",
-    description: "Welcome to the pond.",
-  },
-];
 
 const NAV_ITEMS = [
   { id: "trending", label: "Trending", icon: Flame },
@@ -113,6 +42,149 @@ const NAV_ITEMS = [
   { id: "create", label: "Create token", icon: Plus },
   { id: "portfolio", label: "Portfolio", icon: Wallet },
 ];
+
+function shortenAddress(address = "") {
+  if (!address || typeof address !== "string") return "Address unavailable";
+  if (address.length < 16) return address;
+  return `${address.slice(0, 6)}...${address.slice(-6)}`;
+}
+
+function formatUSD(value) {
+  const number = Number(value);
+
+  if (!Number.isFinite(number)) return "—";
+
+  if (number === 0) return "$0";
+
+  if (number < 0.000001) {
+    return `$${number.toFixed(10).replace(/0+$/, "").replace(/\.$/, "")}`;
+  }
+
+  if (number < 0.01) return `$${number.toFixed(8).replace(/0+$/, "").replace(/\.$/, "")}`;
+
+  if (number < 1) return `$${number.toFixed(6).replace(/0+$/, "").replace(/\.$/, "")}`;
+
+  return number.toLocaleString("en-US", {
+    style: "currency",
+    currency: "USD",
+    maximumFractionDigits: 2,
+  });
+}
+
+function formatCompactUSD(value) {
+  const number = Number(value);
+
+  if (!Number.isFinite(number)) return "—";
+
+  if (number >= 1_000_000_000) {
+    return `$${(number / 1_000_000_000).toFixed(2)}B`;
+  }
+
+  if (number >= 1_000_000) {
+    return `$${(number / 1_000_000).toFixed(2)}M`;
+  }
+
+  if (number >= 1_000) {
+    return `$${(number / 1_000).toFixed(2)}K`;
+  }
+
+  return formatUSD(number);
+}
+
+function formatChange(value) {
+  const number = Number(value);
+
+  if (!Number.isFinite(number)) return "—";
+
+  return `${number > 0 ? "+" : ""}${number.toFixed(2)}%`;
+}
+
+function normalizeToken(token, status = "Market data") {
+  if (!token) return null;
+
+  const address =
+    token.mint ||
+    token.address ||
+    token.tokenAddress ||
+    token.baseToken?.address ||
+    "";
+
+  const name =
+    token.name ||
+    token.baseToken?.name ||
+    token.description ||
+    "Unknown token";
+
+  const symbol =
+    token.symbol ||
+    token.baseToken?.symbol ||
+    "TOKEN";
+
+  const price = Number(
+    token.price ??
+    token.priceUsd ??
+    token.priceUsdValue
+  );
+
+  const marketCap = Number(
+    token.marketCap ??
+    token.fdv ??
+    token.fullyDilutedValuation
+  );
+
+  const volume = Number(
+    token.volume ??
+    token.volume24h ??
+    token.volume?.h24 ??
+    token.volume?.H24
+  );
+
+  const change = Number(
+    token.priceChange24h ??
+    token.change ??
+    token.priceChange?.h24 ??
+    token.priceChange?.H24
+  );
+
+  const image =
+    token.image ||
+    token.imageUrl ||
+    token.icon ||
+    token.info?.imageUrl ||
+    token.baseToken?.image ||
+    "";
+
+  const liquidity = Number(
+    token.liquidity ??
+    token.liquidityUsd ??
+    token.liquidity?.usd
+  );
+
+  const url =
+    token.url ||
+    token.dexUrl ||
+    "";
+
+  return {
+    ...token,
+    address,
+    mint: address,
+    name,
+    symbol,
+    image,
+    price,
+    marketCap,
+    volume,
+    change,
+    liquidity,
+    url,
+    status,
+    description:
+      token.description ||
+      token.baseToken?.name ||
+      "Live market information from available market data.",
+  };
+}
 
 function Logo() {
   return (
@@ -140,50 +212,85 @@ function TokenAvatar({ token, size = 48 }) {
       style={{
         width: size,
         height: size,
-        background: `linear-gradient(135deg, ${token.color}, #202433)`,
+        minWidth: size,
+        overflow: "hidden",
+        background: "linear-gradient(135deg, #8b6cff, #202433)",
       }}
     >
-      {token.symbol.slice(0, 1)}
+      {token.image ? (
+        <img
+          src={token.image}
+          alt={token.name}
+          style={{
+            width: "100%",
+            height: "100%",
+            objectFit: "cover",
+          }}
+          onError={(event) => {
+            event.currentTarget.style.display = "none";
+          }}
+        />
+      ) : (
+        <span>{(token.symbol || "?").slice(0, 1)}</span>
+      )}
     </div>
   );
 }
 
 function TokenCard({ token, onSelect }) {
-  const positive = token.change.startsWith("+");
+  const positive = Number(token.change) >= 0;
+  const hasChange = Number.isFinite(Number(token.change));
 
   return (
-    <button className="token-card" onClick={() => onSelect(token)}>
+    <button
+      className="token-card"
+      onClick={() => onSelect(token)}
+      type="button"
+    >
       <div className="token-card-top">
         <TokenAvatar token={token} />
+
         <div className="token-identity">
           <strong>{token.name}</strong>
           <span>${token.symbol}</span>
         </div>
-        <span className={`change ${positive ? "positive" : "negative"}`}>
-          {positive ? <ArrowUpRight size={14} /> : <ArrowDownRight size={14} />}
-          {token.change}
-        </span>
+
+        {hasChange && (
+          <span className={`change ${positive ? "positive" : "negative"}`}>
+            {positive ? (
+              <ArrowUpRight size={14} />
+            ) : (
+              <ArrowDownRight size={14} />
+            )}
+            {formatChange(token.change)}
+          </span>
+        )}
       </div>
 
-      <p className="token-description">{token.description}</p>
+      <p className="token-description">
+        {token.description}
+      </p>
 
       <div className="token-card-stats">
         <div>
           <span>Market cap</span>
-          <strong>{token.marketCap}</strong>
+          <strong>{formatCompactUSD(token.marketCap)}</strong>
         </div>
+
         <div>
-          <span>Volume</span>
-          <strong>{token.volume}</strong>
+          <span>24h volume</span>
+          <strong>{formatCompactUSD(token.volume)}</strong>
         </div>
+
         <div>
-          <span>Holders</span>
-          <strong>{token.holders.toLocaleString()}</strong>
+          <span>Liquidity</span>
+          <strong>{formatCompactUSD(token.liquidity)}</strong>
         </div>
       </div>
 
       <div className="token-card-footer">
         <span className="token-status">{token.status}</span>
+
         <span className="view-token">
           View token <ArrowUpRight size={14} />
         </span>
@@ -203,36 +310,73 @@ function TokenTable({ tokens, onSelect }) {
             <th>Market cap</th>
             <th>Volume</th>
             <th>24h</th>
-            <th>Holders</th>
+            <th>Liquidity</th>
           </tr>
         </thead>
+
         <tbody>
-          {tokens.map((token) => (
-            <tr key={token.address} onClick={() => onSelect(token)}>
-              <td>
-                <div className="table-token">
-                  <TokenAvatar token={token} size={36} />
-                  <div>
-                    <strong>{token.name}</strong>
-                    <span>${token.symbol}</span>
-                  </div>
-                </div>
-              </td>
-              <td>{token.price}</td>
-              <td>{token.marketCap}</td>
-              <td>{token.volume}</td>
-              <td
-                className={
-                  token.change.startsWith("+") ? "positive" : "negative"
-                }
+          {tokens.map((token, index) => {
+            const positive = Number(token.change) >= 0;
+
+            return (
+              <tr
+                key={token.address || `${token.symbol}-${index}`}
+                onClick={() => onSelect(token)}
               >
-                {token.change}
-              </td>
-              <td>{token.holders.toLocaleString()}</td>
-            </tr>
-          ))}
+                <td>
+                  <div className="table-token">
+                    <TokenAvatar token={token} size={36} />
+
+                    <div>
+                      <strong>{token.name}</strong>
+                      <span>${token.symbol}</span>
+                    </div>
+                  </div>
+                </td>
+
+                <td>{formatUSD(token.price)}</td>
+                <td>{formatCompactUSD(token.marketCap)}</td>
+                <td>{formatCompactUSD(token.volume)}</td>
+
+                <td className={positive ? "positive" : "negative"}>
+                  {formatChange(token.change)}
+                </td>
+
+                <td>{formatCompactUSD(token.liquidity)}</td>
+              </tr>
+            );
+          })}
         </tbody>
       </table>
+    </div>
+  );
+}
+
+function LoadingState({ message = "Loading market data..." }) {
+  return (
+    <div className="empty-state">
+      <LoaderCircle size={34} className="loading-icon" />
+      <h3>{message}</h3>
+      <p>Please wait while the market data loads.</p>
+    </div>
+  );
+}
+
+function ErrorState({ message, onRetry }) {
+  return (
+    <div className="empty-state">
+      <AlertCircle size={34} />
+      <h3>Market data unavailable</h3>
+      <p>{message}</p>
+
+      <button
+        className="secondary-button"
+        onClick={onRetry}
+        type="button"
+      >
+        <RefreshCw size={16} />
+        Try again
+      </button>
     </div>
   );
 }
@@ -248,7 +392,10 @@ function CreateToken({ walletConnected }) {
 
   function handleImage(event) {
     const file = event.target.files?.[0];
-    if (file) setImage(file);
+
+    if (file) {
+      setImage(file);
+    }
   }
 
   function handleSubmit(event) {
@@ -265,7 +412,7 @@ function CreateToken({ walletConnected }) {
     }
 
     alert(
-      "Token details are ready. Token creation will be enabled after the launch backend is connected."
+      "Your token details are ready. Actual token creation is not enabled yet."
     );
   }
 
@@ -283,9 +430,10 @@ function CreateToken({ walletConnected }) {
             Token name
             <input
               value={name}
-              onChange={(e) => setName(e.target.value)}
+              onChange={(event) => setName(event.target.value)}
               placeholder="Example: Moon Mission"
               maxLength={32}
+              required
             />
           </label>
 
@@ -293,11 +441,16 @@ function CreateToken({ walletConnected }) {
             Token symbol
             <input
               value={symbol}
-              onChange={(e) =>
-                setSymbol(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ""))
+              onChange={(event) =>
+                setSymbol(
+                  event.target.value
+                    .toUpperCase()
+                    .replace(/[^A-Z0-9]/g, "")
+                )
               }
               placeholder="MOON"
               maxLength={10}
+              required
             />
           </label>
 
@@ -305,7 +458,7 @@ function CreateToken({ walletConnected }) {
             Description
             <textarea
               value={description}
-              onChange={(e) => setDescription(e.target.value)}
+              onChange={(event) => setDescription(event.target.value)}
               placeholder="Describe your project..."
               rows={4}
               maxLength={500}
@@ -318,6 +471,7 @@ function CreateToken({ walletConnected }) {
               <ImagePlus size={24} />
               <span>{image ? image.name : "Choose an image"}</span>
               <small>PNG, JPG or WEBP</small>
+
               <input
                 type="file"
                 accept="image/png,image/jpeg,image/webp"
@@ -334,7 +488,7 @@ function CreateToken({ walletConnected }) {
             Website
             <input
               value={website}
-              onChange={(e) => setWebsite(e.target.value)}
+              onChange={(event) => setWebsite(event.target.value)}
               placeholder="https://yourwebsite.com"
             />
           </label>
@@ -343,7 +497,7 @@ function CreateToken({ walletConnected }) {
             X / Twitter
             <input
               value={twitter}
-              onChange={(e) => setTwitter(e.target.value)}
+              onChange={(event) => setTwitter(event.target.value)}
               placeholder="https://x.com/yourproject"
             />
           </label>
@@ -352,7 +506,7 @@ function CreateToken({ walletConnected }) {
             Telegram
             <input
               value={telegram}
-              onChange={(e) => setTelegram(e.target.value)}
+              onChange={(event) => setTelegram(event.target.value)}
               placeholder="https://t.me/yourproject"
             />
           </label>
@@ -363,8 +517,8 @@ function CreateToken({ walletConnected }) {
           </button>
 
           <p className="form-note">
-            Launching a token requires a wallet signature and network fees.
-            Nothing is deployed by this preview form.
+            Token creation is not connected yet. A real launch requires
+            wallet approval, network fees and a working launch backend.
           </p>
         </form>
       </div>
@@ -373,7 +527,9 @@ function CreateToken({ walletConnected }) {
         <div className="launch-info-icon">
           <Rocket size={28} />
         </div>
+
         <h2>Your project starts here.</h2>
+
         <p>
           Create your token identity, add your community links and prepare
           your launch.
@@ -408,81 +564,126 @@ function CreateToken({ walletConnected }) {
 }
 
 function TokenDetails({ token, onBack }) {
-  const positive = token.change.startsWith("+");
+  const positive = Number(token.change) >= 0;
+  const hasChange = Number.isFinite(Number(token.change));
+
+  async function copyAddress() {
+    if (!token.address) return;
+
+    try {
+      await navigator.clipboard.writeText(token.address);
+      alert("Token address copied.");
+    } catch {
+      alert("Unable to copy the token address.");
+    }
+  }
 
   return (
     <div className="page-content">
-      <button className="back-button" onClick={onBack}>
+      <button className="back-button" onClick={onBack} type="button">
         ← Back to tokens
       </button>
 
       <div className="token-detail-header">
         <TokenAvatar token={token} size={72} />
+
         <div>
           <h1>{token.name}</h1>
           <p>${token.symbol}</p>
         </div>
-        <span className={`change ${positive ? "positive" : "negative"}`}>
-          {token.change}
-        </span>
+
+        {hasChange && (
+          <span className={`change ${positive ? "positive" : "negative"}`}>
+            {positive ? (
+              <ArrowUpRight size={14} />
+            ) : (
+              <ArrowDownRight size={14} />
+            )}
+            {formatChange(token.change)}
+          </span>
+        )}
       </div>
 
       <div className="detail-stats-grid">
         <div className="stat-card">
           <span>Price</span>
-          <strong>{token.price}</strong>
+          <strong>{formatUSD(token.price)}</strong>
         </div>
+
         <div className="stat-card">
           <span>Market cap</span>
-          <strong>{token.marketCap}</strong>
+          <strong>{formatCompactUSD(token.marketCap)}</strong>
         </div>
+
         <div className="stat-card">
           <span>24h volume</span>
-          <strong>{token.volume}</strong>
+          <strong>{formatCompactUSD(token.volume)}</strong>
         </div>
+
         <div className="stat-card">
-          <span>Holders</span>
-          <strong>{token.holders.toLocaleString()}</strong>
+          <span>Liquidity</span>
+          <strong>{formatCompactUSD(token.liquidity)}</strong>
         </div>
       </div>
 
       <div className="detail-panel">
         <div className="panel-heading">
           <h2>Price chart</h2>
-          <span>Chart data will appear when market data is connected.</span>
+          <span>Historical chart integration is the next stage.</span>
         </div>
+
         <div className="chart-placeholder">
           <ChartNoAxesCombined size={42} />
-          <p>Live chart not connected yet</p>
+          <p>Chart not connected yet</p>
         </div>
       </div>
 
       <div className="detail-panel">
         <h2>Token information</h2>
         <p>{token.description}</p>
+
         <div className="address-row">
           <span>Token address</span>
-          <code>{token.address}</code>
+          <code>{shortenAddress(token.address)}</code>
+
           <button
-            onClick={() => navigator.clipboard?.writeText(token.address)}
+            onClick={copyAddress}
             title="Copy address"
+            type="button"
+            disabled={!token.address}
           >
             <Copy size={16} />
           </button>
         </div>
+
+        {token.url && (
+          <div className="address-row">
+            <span>Market page</span>
+            <a
+              href={token.url}
+              target="_blank"
+              rel="noreferrer"
+            >
+              Open market page <ExternalLink size={14} />
+            </a>
+          </div>
+        )}
       </div>
 
       <div className="trade-panel">
         <h2>Trade {token.symbol}</h2>
+
         <p>
-          Trading becomes available after the on-chain transaction service
-          is connected.
+          Trading is not enabled until the transaction service and wallet
+          signing flow have been verified.
         </p>
+
         <div className="trade-actions">
-          <button className="primary-button" disabled>
+          <button className="primary-button" disabled type="button">
             Buy {token.symbol}
           </button>
-          <button className="secondary-button" disabled>
+
+          <button className="secondary-button" disabled type="button">
             Sell {token.symbol}
           </button>
         </div>
@@ -493,34 +694,87 @@ function TokenDetails({ token, onBack }) {
 
 export default function App() {
   const { publicKey, connected } = useWallet();
+
+  const {
+    tokens: searchResults,
+    latestProfiles,
+    latestBoosted,
+    topBoosted,
+    loading,
+    searching,
+    error,
+    search: searchMarket,
+    clearSearch,
+    refresh,
+  } = useMarketData();
+
   const [activePage, setActivePage] = useState("trending");
   const [selectedToken, setSelectedToken] = useState(null);
   const [search, setSearch] = useState("");
   const [mobileMenu, setMobileMenu] = useState(false);
 
-  const filteredTokens = useMemo(() => {
-    let result = [...SAMPLE_TOKENS];
+  useEffect(() => {
+    const query = search.trim();
 
-    if (activePage === "new") {
-      result = result.filter((token) => token.status === "New");
+    if (!query) {
+      clearSearch();
+      return;
     }
 
-    if (activePage === "graduating") {
-      result = result.filter((token) => token.status === "Graduating");
-    }
+    const timer = setTimeout(() => {
+      searchMarket(query);
+    }, 450);
 
-    if (search.trim()) {
-      const query = search.toLowerCase();
-      result = result.filter(
-        (token) =>
-          token.name.toLowerCase().includes(query) ||
-          token.symbol.toLowerCase().includes(query) ||
-          token.address.toLowerCase().includes(query)
-      );
-    }
+    return () => clearTimeout(timer);
+  }, [search, searchMarket, clearSearch]);
 
-    return result;
-  }, [activePage, search]);
+  const trendingTokens = useMemo(
+    () =>
+      (topBoosted || [])
+        .map((token) => normalizeToken(token, "Top boosted"))
+        .filter((token) => token?.address),
+    [topBoosted]
+  );
+
+  const newTokens = useMemo(
+    () =>
+      (latestBoosted || [])
+        .map((token) => normalizeToken(token, "Latest boosted"))
+        .filter((token) => token?.address),
+    [latestBoosted]
+  );
+
+  const profileTokens = useMemo(
+    () =>
+      (latestProfiles || [])
+        .map((token) => normalizeToken(token, "Latest profile"))
+        .filter((token) => token?.address),
+    [latestProfiles]
+  );
+
+  const searchedTokens = useMemo(
+    () =>
+      (searchResults || [])
+        .map((token) => normalizeToken(token, "Search result"))
+        .filter((token) => token?.address),
+    [searchResults]
+  );
+
+  const currentTokens = useMemo(() => {
+    if (search.trim()) return searchedTokens;
+
+    if (activePage === "new") return newTokens;
+
+    if (activePage === "graduating") return [];
+
+    return trendingTokens;
+  }, [
+    search,
+    searchedTokens,
+    activePage,
+    newTokens,
+    trendingTokens,
+  ]);
 
   function navigate(page) {
     setActivePage(page);
@@ -528,7 +782,7 @@ export default function App() {
     setMobileMenu(false);
   }
 
-  function renderPage() {
+  function renderDiscoveryPage() {
     if (selectedToken) {
       return (
         <TokenDetails
@@ -548,8 +802,9 @@ export default function App() {
           <SectionTitle
             eyebrow="Your wallet"
             title="Portfolio"
-            description="Your token holdings and activity will appear here."
+            description="Your token holdings and wallet activity will appear here."
           />
+
           {!connected ? (
             <div className="empty-state">
               <Wallet size={36} />
@@ -560,89 +815,185 @@ export default function App() {
             <div className="empty-state">
               <ShieldCheck size={36} />
               <h3>Wallet connected</h3>
-              <p>
-                {publicKey?.toBase58()}
-              </p>
-              <p>Portfolio data is not connected yet.</p>
+              <p>{shortenAddress(publicKey?.toBase58())}</p>
+              <p>Portfolio balances are not connected yet.</p>
             </div>
           )}
         </div>
       );
     }
 
-    const pageTitles = {
-      trending: {
-        eyebrow: "Discover projects",
-        title: "Trending tokens",
-        description: "Explore projects getting attention on Solana.",
-      },
-      new: {
-        eyebrow: "Fresh launches",
-        title: "New tokens",
-        description: "Discover recently listed projects.",
-      },
-      graduating: {
-        eyebrow: "Moving up",
-        title: "Graduating tokens",
-        description: "Projects approaching their next market milestone.",
-      },
-    };
+    if (activePage === "graduating") {
+      return (
+        <div className="page-content">
+          <SectionTitle
+            eyebrow="Launch milestones"
+            title="Graduating tokens"
+            description="Tokens approaching graduation will appear here when a verified graduation data source is connected."
+          />
 
-    const heading = pageTitles[activePage] || pageTitles.trending;
+          <div className="empty-state">
+            <Rocket size={36} />
+            <h3>Graduation tracking not connected</h3>
+            <p>
+              We will not label tokens as graduating without reliable
+              launchpad curve and graduation data.
+            </p>
+          </div>
+        </div>
+      );
+    }
+
+    const isSearching = Boolean(search.trim());
+
+    const heading = isSearching
+      ? {
+          eyebrow: "Market search",
+          title: "Search results",
+          description: `Results for "${search.trim()}".`,
+        }
+      : activePage === "new"
+        ? {
+            eyebrow: "Recently boosted",
+            title: "Latest tokens",
+            description: "Explore recently boosted token profiles.",
+          }
+        : {
+            eyebrow: "Discover projects",
+            title: "Trending tokens",
+            description: "Explore the tokens currently appearing in the top boosted feed.",
+          };
+
+    const displayTokens = isSearching
+      ? searchedTokens
+      : currentTokens;
+
+    const isInitialLoading = loading && !isSearching && displayTokens.length === 0;
 
     return (
       <div className="page-content">
         <SectionTitle {...heading} />
 
-        <div className="discovery-tabs">
-          {[
-            { id: "trending", label: "Trending", icon: Flame },
-            { id: "new", label: "New", icon: Clock3 },
-            { id: "graduating", label: "Graduating", icon: TrendingUp },
-          ].map((item) => {
-            const Icon = item.icon;
-            return (
-              <button
-                key={item.id}
-                className={activePage === item.id ? "active" : ""}
-                onClick={() => navigate(item.id)}
-              >
-                <Icon size={16} />
-                {item.label}
-              </button>
-            );
-          })}
-        </div>
+        {!isSearching && (
+          <div className="discovery-tabs">
+            {[
+              { id: "trending", label: "Trending", icon: Flame },
+              { id: "new", label: "Latest", icon: Clock3 },
+              { id: "graduating", label: "Graduating", icon: TrendingUp },
+            ].map((item) => {
+              const Icon = item.icon;
 
-        <div className="token-grid">
-          {filteredTokens.map((token) => (
-            <TokenCard
-              key={token.address}
-              token={token}
+              return (
+                <button
+                  key={item.id}
+                  className={activePage === item.id ? "active" : ""}
+                  onClick={() => navigate(item.id)}
+                  type="button"
+                >
+                  <Icon size={16} />
+                  {item.label}
+                </button>
+              );
+            })}
+          </div>
+        )}
+
+        {isSearching && searching && (
+          <div className="market-status">
+            <LoaderCircle size={15} />
+            Searching tokens...
+          </div>
+        )}
+
+        {!isSearching && (
+          <div className="market-toolbar">
+            <span>
+              {displayTokens.length} results
+            </span>
+
+            <button
+              className="secondary-button"
+              onClick={refresh}
+              type="button"
+              disabled={loading}
+            >
+              <RefreshCw size={15} />
+              Refresh
+            </button>
+          </div>
+        )}
+
+        {isInitialLoading ? (
+          <LoadingState />
+        ) : error && displayTokens.length === 0 ? (
+          <ErrorState message={error} onRetry={refresh} />
+        ) : displayTokens.length > 0 ? (
+          <>
+            <div className="token-grid">
+              {displayTokens.map((token, index) => (
+                <TokenCard
+                  key={token.address || `${token.symbol}-${index}`}
+                  token={token}
+                  onSelect={setSelectedToken}
+                />
+              ))}
+            </div>
+
+            <div className="all-tokens-heading">
+              <div>
+                <h2>All tokens</h2>
+                <p>Market data from available discovery feeds</p>
+              </div>
+
+              <span>{displayTokens.length} results</span>
+            </div>
+
+            <TokenTable
+              tokens={displayTokens}
               onSelect={setSelectedToken}
             />
-          ))}
-        </div>
-
-        <div className="all-tokens-heading">
-          <div>
-            <h2>All tokens</h2>
-            <p>Explore available projects</p>
-          </div>
-          <span>{filteredTokens.length} results</span>
-        </div>
-
-        {filteredTokens.length > 0 ? (
-          <TokenTable
-            tokens={filteredTokens}
-            onSelect={setSelectedToken}
-          />
+          </>
         ) : (
           <div className="empty-state">
-            <Search size={30} />
-            <h3>No tokens found</h3>
-            <p>Try another search.</p>
+            {isSearching ? (
+              <Search size={30} />
+            ) : (
+              <BarChart3 size={30} />
+            )}
+
+            <h3>
+              {isSearching ? "No matching tokens" : "No tokens available"}
+            </h3>
+
+            <p>
+              {isSearching
+                ? "Try another token name, symbol or mint address."
+                : "There are no results in this feed right now."}
+            </p>
           </div>
+        )}
+
+        {!isSearching && activePage === "trending" && profileTokens.length > 0 && (
+          <>
+            <div className="all-tokens-heading">
+              <div>
+                <h2>Latest token profiles</h2>
+                <p>Recently updated token profile listings</p>
+              </div>
+
+              <span>{profileTokens.length} results</span>
+            </div>
+
+            <div className="token-grid">
+              {profileTokens.slice(0, 6).map((token, index) => (
+                <TokenCard
+                  key={token.address || `profile-${index}`}
+                  token={token}
+                  onSelect={setSelectedToken}
+                />
+              ))}
+            </div>
+          </>
         )}
       </div>
     );
@@ -655,6 +1006,7 @@ export default function App() {
           className="mobile-menu-button"
           onClick={() => setMobileMenu(!mobileMenu)}
           aria-label="Toggle menu"
+          type="button"
         >
           {mobileMenu ? <X size={21} /> : <Menu size={21} />}
         </button>
@@ -663,12 +1015,27 @@ export default function App() {
 
         <div className="topbar-search">
           <Search size={17} />
+
           <input
             value={search}
-            onChange={(e) => setSearch(e.target.value)}
+            onChange={(event) => {
+              setSearch(event.target.value);
+              setSelectedToken(null);
+            }}
             placeholder="Search tokens..."
           />
-          <span>⌘ K</span>
+
+          {search ? (
+            <button
+              type="button"
+              onClick={() => setSearch("")}
+              aria-label="Clear search"
+            >
+              <X size={15} />
+            </button>
+          ) : (
+            <span>⌘ K</span>
+          )}
         </div>
 
         <div className="topbar-actions">
@@ -676,6 +1043,7 @@ export default function App() {
             <span />
             {connected ? "Connected" : "Wallet"}
           </div>
+
           <WalletMultiButton className="wallet-button" />
         </div>
       </header>
@@ -686,11 +1054,13 @@ export default function App() {
 
           {NAV_ITEMS.map((item) => {
             const Icon = item.icon;
+
             return (
               <button
                 key={item.id}
                 className={`nav-item ${activePage === item.id ? "active" : ""}`}
                 onClick={() => navigate(item.id)}
+                type="button"
               >
                 <Icon size={19} />
                 <span>{item.label}</span>
@@ -707,6 +1077,7 @@ export default function App() {
               <span />
               Solana Mainnet
             </div>
+
             <small>Network selection</small>
           </div>
 
@@ -714,6 +1085,7 @@ export default function App() {
             <div className="sidebar-bottom-icon">
               <ShieldCheck size={18} />
             </div>
+
             <div>
               <strong>Wallet-first</strong>
               <span>Your keys stay with you.</span>
@@ -724,12 +1096,14 @@ export default function App() {
         <main className="content">
           <div className="network-banner">
             <Activity size={15} />
+
             <span>
-              Interface preview — sample token data, not live market data.
+              Live discovery data — prices and token information are supplied
+              by external market data feeds.
             </span>
           </div>
 
-          {renderPage()}
+          {renderDiscoveryPage()}
 
           <footer className="app-footer">
             <span>Solana Launchpad</span>
