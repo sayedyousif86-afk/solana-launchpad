@@ -27,13 +27,7 @@ import {
 } from "lucide-react";
 
 import useMarketData from "./hooks/useMarketData";
-
-const COLORS = {
-  purple: "#8b6cff",
-  green: "#31d69a",
-  red: "#ff647c",
-  muted: "#9298a7",
-};
+import TokenPage from "./components/TokenPage";
 
 const NAV_ITEMS = [
   { id: "trending", label: "Trending", icon: Flame },
@@ -43,16 +37,19 @@ const NAV_ITEMS = [
   { id: "portfolio", label: "Portfolio", icon: Wallet },
 ];
 
-function shortenAddress(address = "") {
-  if (!address || typeof address !== "string") return "Address unavailable";
-  if (address.length < 16) return address;
-  return `${address.slice(0, 6)}...${address.slice(-6)}`;
+function hasNumericValue(value) {
+  return (
+    value !== null &&
+    value !== undefined &&
+    value !== "" &&
+    Number.isFinite(Number(value))
+  );
 }
 
 function formatUSD(value) {
-  const number = Number(value);
+  if (!hasNumericValue(value)) return "—";
 
-  if (!Number.isFinite(number)) return "—";
+  const number = Number(value);
 
   if (number === 0) return "$0";
 
@@ -60,9 +57,13 @@ function formatUSD(value) {
     return `$${number.toFixed(10).replace(/0+$/, "").replace(/\.$/, "")}`;
   }
 
-  if (number < 0.01) return `$${number.toFixed(8).replace(/0+$/, "").replace(/\.$/, "")}`;
+  if (number < 0.01) {
+    return `$${number.toFixed(8).replace(/0+$/, "").replace(/\.$/, "")}`;
+  }
 
-  if (number < 1) return `$${number.toFixed(6).replace(/0+$/, "").replace(/\.$/, "")}`;
+  if (number < 1) {
+    return `$${number.toFixed(6).replace(/0+$/, "").replace(/\.$/, "")}`;
+  }
 
   return number.toLocaleString("en-US", {
     style: "currency",
@@ -72,9 +73,9 @@ function formatUSD(value) {
 }
 
 function formatCompactUSD(value) {
-  const number = Number(value);
+  if (!hasNumericValue(value)) return "—";
 
-  if (!Number.isFinite(number)) return "—";
+  const number = Number(value);
 
   if (number >= 1_000_000_000) {
     return `$${(number / 1_000_000_000).toFixed(2)}B`;
@@ -92,11 +93,23 @@ function formatCompactUSD(value) {
 }
 
 function formatChange(value) {
+  if (!hasNumericValue(value)) return "—";
+
   const number = Number(value);
 
-  if (!Number.isFinite(number)) return "—";
-
   return `${number > 0 ? "+" : ""}${number.toFixed(2)}%`;
+}
+
+function getNumericValue(...values) {
+  const value = values.find(
+    (item) => item !== null && item !== undefined && item !== ""
+  );
+
+  if (value === undefined) return null;
+
+  const number = Number(value);
+
+  return Number.isFinite(number) ? number : null;
 }
 
 function normalizeToken(token, status = "Market data") {
@@ -120,29 +133,29 @@ function normalizeToken(token, status = "Market data") {
     token.baseToken?.symbol ||
     "TOKEN";
 
-  const price = Number(
-    token.price ??
-    token.priceUsd ??
+  const price = getNumericValue(
+    token.price,
+    token.priceUsd,
     token.priceUsdValue
   );
 
-  const marketCap = Number(
-    token.marketCap ??
-    token.fdv ??
+  const marketCap = getNumericValue(
+    token.marketCap,
+    token.fdv,
     token.fullyDilutedValuation
   );
 
-  const volume = Number(
-    token.volume ??
-    token.volume24h ??
-    token.volume?.h24 ??
+  const volume = getNumericValue(
+    token.volume,
+    token.volume24h,
+    token.volume?.h24,
     token.volume?.H24
   );
 
-  const change = Number(
-    token.priceChange24h ??
-    token.change ??
-    token.priceChange?.h24 ??
+  const change = getNumericValue(
+    token.priceChange24h,
+    token.change,
+    token.priceChange?.h24,
     token.priceChange?.H24
   );
 
@@ -154,9 +167,9 @@ function normalizeToken(token, status = "Market data") {
     token.baseToken?.image ||
     "";
 
-  const liquidity = Number(
-    token.liquidity ??
-    token.liquidityUsd ??
+  const liquidity = getNumericValue(
+    token.liquidity,
+    token.liquidityUsd,
     token.liquidity?.usd
   );
 
@@ -238,8 +251,8 @@ function TokenAvatar({ token, size = 48 }) {
 }
 
 function TokenCard({ token, onSelect }) {
-  const positive = Number(token.change) >= 0;
-  const hasChange = Number.isFinite(Number(token.change));
+  const hasChange = hasNumericValue(token.change);
+  const positive = hasChange && Number(token.change) >= 0;
 
   return (
     <button
@@ -316,7 +329,8 @@ function TokenTable({ tokens, onSelect }) {
 
         <tbody>
           {tokens.map((token, index) => {
-            const positive = Number(token.change) >= 0;
+            const hasChange = hasNumericValue(token.change);
+            const positive = hasChange && Number(token.change) >= 0;
 
             return (
               <tr
@@ -338,7 +352,11 @@ function TokenTable({ tokens, onSelect }) {
                 <td>{formatCompactUSD(token.marketCap)}</td>
                 <td>{formatCompactUSD(token.volume)}</td>
 
-                <td className={positive ? "positive" : "negative"}>
+                <td className={
+                  hasChange
+                    ? positive ? "positive" : "negative"
+                    : ""
+                }>
                   {formatChange(token.change)}
                 </td>
 
@@ -563,135 +581,6 @@ function CreateToken({ walletConnected }) {
   );
 }
 
-function TokenDetails({ token, onBack }) {
-  const positive = Number(token.change) >= 0;
-  const hasChange = Number.isFinite(Number(token.change));
-
-  async function copyAddress() {
-    if (!token.address) return;
-
-    try {
-      await navigator.clipboard.writeText(token.address);
-      alert("Token address copied.");
-    } catch {
-      alert("Unable to copy the token address.");
-    }
-  }
-
-  return (
-    <div className="page-content">
-      <button className="back-button" onClick={onBack} type="button">
-        ← Back to tokens
-      </button>
-
-      <div className="token-detail-header">
-        <TokenAvatar token={token} size={72} />
-
-        <div>
-          <h1>{token.name}</h1>
-          <p>${token.symbol}</p>
-        </div>
-
-        {hasChange && (
-          <span className={`change ${positive ? "positive" : "negative"}`}>
-            {positive ? (
-              <ArrowUpRight size={14} />
-            ) : (
-              <ArrowDownRight size={14} />
-            )}
-            {formatChange(token.change)}
-          </span>
-        )}
-      </div>
-
-      <div className="detail-stats-grid">
-        <div className="stat-card">
-          <span>Price</span>
-          <strong>{formatUSD(token.price)}</strong>
-        </div>
-
-        <div className="stat-card">
-          <span>Market cap</span>
-          <strong>{formatCompactUSD(token.marketCap)}</strong>
-        </div>
-
-        <div className="stat-card">
-          <span>24h volume</span>
-          <strong>{formatCompactUSD(token.volume)}</strong>
-        </div>
-
-        <div className="stat-card">
-          <span>Liquidity</span>
-          <strong>{formatCompactUSD(token.liquidity)}</strong>
-        </div>
-      </div>
-
-      <div className="detail-panel">
-        <div className="panel-heading">
-          <h2>Price chart</h2>
-          <span>Historical chart integration is the next stage.</span>
-        </div>
-
-        <div className="chart-placeholder">
-          <ChartNoAxesCombined size={42} />
-          <p>Chart not connected yet</p>
-        </div>
-      </div>
-
-      <div className="detail-panel">
-        <h2>Token information</h2>
-        <p>{token.description}</p>
-
-        <div className="address-row">
-          <span>Token address</span>
-          <code>{shortenAddress(token.address)}</code>
-
-          <button
-            onClick={copyAddress}
-            title="Copy address"
-            type="button"
-            disabled={!token.address}
-          >
-            <Copy size={16} />
-          </button>
-        </div>
-
-        {token.url && (
-          <div className="address-row">
-            <span>Market page</span>
-            <a
-              href={token.url}
-              target="_blank"
-              rel="noreferrer"
-            >
-              Open market page <ExternalLink size={14} />
-            </a>
-          </div>
-        )}
-      </div>
-
-      <div className="trade-panel">
-        <h2>Trade {token.symbol}</h2>
-
-        <p>
-          Trading is not enabled until the transaction service and wallet
-          signing flow have been verified.
-        </p>
-
-        <div className="trade-actions">
-          <button className="primary-button" disabled type="button">
-            Buy {token.symbol}
-          </button>
-
-          <button className="secondary-button" disabled type="button">
-            Sell {token.symbol}
-          </button>
-        </div>
-      </div>
-    </div>
-  );
-}
-
 export default function App() {
   const { publicKey, connected } = useWallet();
 
@@ -782,12 +671,27 @@ export default function App() {
     setMobileMenu(false);
   }
 
+  function openToken(token) {
+    if (!token?.mint && !token?.address) {
+      alert("This token does not have a valid mint address.");
+      return;
+    }
+
+    setSelectedToken(token);
+    setMobileMenu(false);
+  }
+
+  function goBackToDiscovery() {
+    setSelectedToken(null);
+  }
+
   function renderDiscoveryPage() {
+    // Real token detail and trading components are integrated here.
     if (selectedToken) {
       return (
-        <TokenDetails
+        <TokenPage
           token={selectedToken}
-          onBack={() => setSelectedToken(null)}
+          onBack={goBackToDiscovery}
         />
       );
     }
@@ -861,14 +765,16 @@ export default function App() {
         : {
             eyebrow: "Discover projects",
             title: "Trending tokens",
-            description: "Explore the tokens currently appearing in the top boosted feed.",
+            description:
+              "Explore the tokens currently appearing in the top boosted feed.",
           };
 
     const displayTokens = isSearching
       ? searchedTokens
       : currentTokens;
 
-    const isInitialLoading = loading && !isSearching && displayTokens.length === 0;
+    const isInitialLoading =
+      loading && !isSearching && displayTokens.length === 0;
 
     return (
       <div className="page-content">
@@ -907,9 +813,7 @@ export default function App() {
 
         {!isSearching && (
           <div className="market-toolbar">
-            <span>
-              {displayTokens.length} results
-            </span>
+            <span>{displayTokens.length} results</span>
 
             <button
               className="secondary-button"
@@ -934,7 +838,7 @@ export default function App() {
                 <TokenCard
                   key={token.address || `${token.symbol}-${index}`}
                   token={token}
-                  onSelect={setSelectedToken}
+                  onSelect={openToken}
                 />
               ))}
             </div>
@@ -950,7 +854,7 @@ export default function App() {
 
             <TokenTable
               tokens={displayTokens}
-              onSelect={setSelectedToken}
+              onSelect={openToken}
             />
           </>
         ) : (
@@ -973,28 +877,30 @@ export default function App() {
           </div>
         )}
 
-        {!isSearching && activePage === "trending" && profileTokens.length > 0 && (
-          <>
-            <div className="all-tokens-heading">
-              <div>
-                <h2>Latest token profiles</h2>
-                <p>Recently updated token profile listings</p>
+        {!isSearching &&
+          activePage === "trending" &&
+          profileTokens.length > 0 && (
+            <>
+              <div className="all-tokens-heading">
+                <div>
+                  <h2>Latest token profiles</h2>
+                  <p>Recently updated token profile listings</p>
+                </div>
+
+                <span>{profileTokens.length} results</span>
               </div>
 
-              <span>{profileTokens.length} results</span>
-            </div>
-
-            <div className="token-grid">
-              {profileTokens.slice(0, 6).map((token, index) => (
-                <TokenCard
-                  key={token.address || `profile-${index}`}
-                  token={token}
-                  onSelect={setSelectedToken}
-                />
-              ))}
-            </div>
-          </>
-        )}
+              <div className="token-grid">
+                {profileTokens.slice(0, 6).map((token, index) => (
+                  <TokenCard
+                    key={token.address || `profile-${index}`}
+                    token={token}
+                    onSelect={openToken}
+                  />
+                ))}
+              </div>
+            </>
+          )}
       </div>
     );
   }
@@ -1058,7 +964,9 @@ export default function App() {
             return (
               <button
                 key={item.id}
-                className={`nav-item ${activePage === item.id ? "active" : ""}`}
+                className={`nav-item ${
+                  activePage === item.id ? "active" : ""
+                }`}
                 onClick={() => navigate(item.id)}
                 type="button"
               >
