@@ -6,7 +6,6 @@ import {
 } from "@solana/wallet-adapter-react";
 import { WalletModalProvider } from "@solana/wallet-adapter-react-ui";
 import { PhantomWalletAdapter } from "@solana/wallet-adapter-wallets";
-
 import App from "./App.jsx";
 import "./style.css";
 import "@solana/wallet-adapter-react-ui/styles.css";
