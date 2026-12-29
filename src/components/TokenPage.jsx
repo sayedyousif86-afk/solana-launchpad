@@ -1,3 +1,4 @@
+
 import { useCallback, useEffect, useState } from "react";
 import { Connection, PublicKey } from "@solana/web3.js";
 import {
@@ -5,7 +6,6 @@ import {
   Copy,
   ExternalLink,
   TrendingUp,
-  Users,
   Activity,
   RefreshCw,
   AlertCircle,
@@ -76,7 +76,6 @@ function readU64(buffer, offset) {
 
 function formatDate(timestamp) {
   if (!timestamp) return "Unknown";
-
   return new Date(timestamp * 1000).toLocaleString();
 }
 
@@ -165,17 +164,30 @@ async function getRecentActivity(mint) {
   }
 }
 
-export default function TokenPage({ mint, onBack }) {
+export default function TokenPage({ token, mint: suppliedMint, onBack }) {
+  // Accept the complete token object passed by App.jsx.
+  const mint =
+    suppliedMint ||
+    token?.mint ||
+    token?.address ||
+    token?.tokenAddress ||
+    token?.baseToken?.address ||
+    "";
+
+  // Preserve the original token information while market data loads.
   const [market, setMarket] = useState(null);
   const [curve, setCurve] = useState(null);
   const [activity, setActivity] = useState([]);
-
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState("");
 
   const refreshMarket = useCallback(async () => {
-    if (!mint) return;
+    if (!mint) {
+      setLoading(false);
+      setError("Token mint address is missing.");
+      return;
+    }
 
     try {
       const data = await getTokenMarket(mint);
@@ -183,7 +195,7 @@ export default function TokenPage({ mint, onBack }) {
       setError("");
     } catch (err) {
       console.error("Market refresh error:", err);
-      setError("Unable to load market data.");
+      setError("Unable to load live market data. Showing available token information.");
     } finally {
       setLoading(false);
     }
@@ -217,22 +229,19 @@ export default function TokenPage({ mint, onBack }) {
   };
 
   useEffect(() => {
-    if (!mint) return;
+    if (!mint) {
+      setLoading(false);
+      setError("Token mint address is missing.");
+      return;
+    }
 
     setLoading(true);
 
     refreshMarket();
     refreshOnChain();
 
-    const marketInterval = setInterval(
-      refreshMarket,
-      15000
-    );
-
-    const chainInterval = setInterval(
-      refreshOnChain,
-      30000
-    );
+    const marketInterval = setInterval(refreshMarket, 15000);
+    const chainInterval = setInterval(refreshOnChain, 30000);
 
     return () => {
       clearInterval(marketInterval);
@@ -240,40 +249,65 @@ export default function TokenPage({ mint, onBack }) {
     };
   }, [mint, refreshMarket, refreshOnChain]);
 
-  const token = market?.baseToken || market?.token || {};
-
+  // DexScreener returns flat normalized fields.
+  // Keep the original selected token as the fallback.
   const tokenName =
-    token.name || market?.name || "Unknown Token";
+    market?.name ||
+    market?.baseToken?.name ||
+    token?.name ||
+    token?.baseToken?.name ||
+    "Unknown Token";
 
   const tokenSymbol =
-    token.symbol || market?.symbol || "TOKEN";
+    market?.symbol ||
+    market?.baseToken?.symbol ||
+    token?.symbol ||
+    token?.baseToken?.symbol ||
+    "TOKEN";
 
-  const price = market?.priceUsd;
+  const image =
+    market?.image ||
+    market?.info?.imageUrl ||
+    token?.image ||
+    token?.imageUrl ||
+    token?.icon ||
+    "";
+
+  const price = market?.price ?? market?.priceUsd ?? token?.price;
 
   const priceChange =
-    market?.priceChange?.h24 ??
     market?.priceChange24h ??
-    market?.change24h;
+    market?.priceChange?.h24 ??
+    market?.change24h ??
+    token?.priceChange24h ??
+    token?.change;
 
   const liquidity =
+    market?.liquidity ??
     market?.liquidity?.usd ??
-    market?.liquidityUsd;
+    market?.liquidityUsd ??
+    token?.liquidity;
 
   const volume =
+    market?.volume ??
     market?.volume?.h24 ??
-    market?.volume24h;
+    market?.volume24h ??
+    token?.volume;
 
   const marketCap =
     market?.marketCap ??
-    market?.fdv;
+    market?.fdv ??
+    token?.marketCap;
 
-  const pairAddress = market?.pairAddress;
+  const pairAddress = market?.pairAddress || token?.pairAddress;
 
   const chartUrl = pairAddress
     ? `https://dexscreener.com/solana/${pairAddress}?embed=1&theme=dark&trades=0&info=0`
     : null;
 
   const copyMint = async () => {
+    if (!mint) return;
+
     try {
       await navigator.clipboard.writeText(mint);
     } catch (err) {
@@ -300,8 +334,6 @@ export default function TokenPage({ mint, onBack }) {
         </div>
       )}
 
-      {/* TOKEN OVERVIEW */}
-
       <section className="token-overview-card">
 
         <div className="token-overview-top">
@@ -309,14 +341,8 @@ export default function TokenPage({ mint, onBack }) {
           <div className="token-identity">
 
             <div className="token-avatar">
-              {market?.info?.imageUrl || market?.image ? (
-                <img
-                  src={
-                    market?.info?.imageUrl ||
-                    market?.image
-                  }
-                  alt={tokenName}
-                />
+              {image ? (
+                <img src={image} alt={tokenName} />
               ) : (
                 <span>
                   {tokenSymbol.slice(0, 1).toUpperCase()}
@@ -344,7 +370,6 @@ export default function TokenPage({ mint, onBack }) {
           </div>
 
           <div className="token-price-block">
-
             <span className="token-price-label">
               Current price
             </span>
@@ -357,15 +382,12 @@ export default function TokenPage({ mint, onBack }) {
 
             <span
               className={`token-price-change ${
-                Number(priceChange) >= 0
-                  ? "positive"
-                  : "negative"
+                Number(priceChange) >= 0 ? "positive" : "negative"
               }`}
             >
               <TrendingUp size={14} />
               {formatChange(priceChange)} (24h)
             </span>
-
           </div>
 
         </div>
@@ -389,13 +411,7 @@ export default function TokenPage({ mint, onBack }) {
 
           <div className="token-stat-card">
             <span>24h change</span>
-            <strong
-              className={
-                Number(priceChange) >= 0
-                  ? "positive"
-                  : "negative"
-              }
-            >
+            <strong className={Number(priceChange) >= 0 ? "positive" : "negative"}>
               {formatChange(priceChange)}
             </strong>
           </div>
@@ -404,13 +420,9 @@ export default function TokenPage({ mint, onBack }) {
 
       </section>
 
-      {/* MAIN CONTENT AND TRADE PANEL */}
-
       <div className="token-page-layout">
 
         <main className="token-main-column">
-
-          {/* PRICE CHART */}
 
           <section className="token-section-card token-chart-card">
 
@@ -428,9 +440,7 @@ export default function TokenPage({ mint, onBack }) {
               >
                 <RefreshCw
                   size={15}
-                  className={
-                    refreshing ? "token-spin" : ""
-                  }
+                  className={refreshing ? "token-spin" : ""}
                 />
                 <span>Refresh</span>
               </button>
@@ -455,8 +465,6 @@ export default function TokenPage({ mint, onBack }) {
             )}
 
           </section>
-
-          {/* BONDING CURVE */}
 
           <section className="token-section-card">
 
@@ -486,9 +494,7 @@ export default function TokenPage({ mint, onBack }) {
                 <div className="token-curve-track">
                   <div
                     className="token-curve-fill"
-                    style={{
-                      width: `${curve.progress}%`,
-                    }}
+                    style={{ width: `${curve.progress}%` }}
                   />
                 </div>
 
@@ -496,20 +502,14 @@ export default function TokenPage({ mint, onBack }) {
                   <div>
                     <span>Virtual SOL reserves</span>
                     <strong>
-                      {(
-                        curve.virtualSolReserves /
-                        1_000_000_000
-                      ).toFixed(3)} SOL
+                      {(curve.virtualSolReserves / 1_000_000_000).toFixed(3)} SOL
                     </strong>
                   </div>
 
                   <div>
                     <span>Real SOL reserves</span>
                     <strong>
-                      {(
-                        curve.realSolReserves /
-                        1_000_000_000
-                      ).toFixed(3)} SOL
+                      {(curve.realSolReserves / 1_000_000_000).toFixed(3)} SOL
                     </strong>
                   </div>
                 </div>
@@ -521,8 +521,6 @@ export default function TokenPage({ mint, onBack }) {
             )}
 
           </section>
-
-          {/* TOKEN INFORMATION */}
 
           <section className="token-section-card">
 
@@ -561,7 +559,6 @@ export default function TokenPage({ mint, onBack }) {
               {pairAddress && (
                 <div className="token-info-row">
                   <span>Market pair</span>
-
                   <a
                     href={`https://dexscreener.com/solana/${pairAddress}`}
                     target="_blank"
@@ -576,8 +573,6 @@ export default function TokenPage({ mint, onBack }) {
             </div>
 
           </section>
-
-          {/* RECENT ACTIVITY */}
 
           <section className="token-section-card">
 
@@ -606,13 +601,8 @@ export default function TokenPage({ mint, onBack }) {
                     </div>
 
                     <div className="token-activity-details">
-                      <strong>
-                        {shortenAddress(item.signature)}
-                      </strong>
-
-                      <span>
-                        {formatDate(item.blockTime)}
-                      </span>
+                      <strong>{shortenAddress(item.signature)}</strong>
+                      <span>{formatDate(item.blockTime)}</span>
                     </div>
 
                     <ExternalLink size={15} />
@@ -629,8 +619,6 @@ export default function TokenPage({ mint, onBack }) {
           </section>
 
         </main>
-
-        {/* TRADE PANEL */}
 
         <aside className="token-trade-column">
           <TradePanel mint={mint} />
