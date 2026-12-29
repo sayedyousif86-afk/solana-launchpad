@@ -1683,8 +1683,8 @@ export default function App() {
           <WalletMultiButton
             className="wallet-button"
             labels={{
-              "no-wallet": "CONNECT WALLET",
-              "has-wallet": "WALLET CONNECTED",
+              "no-wallet": "CONNECT",
+              "has-wallet": "CONNECTED",
               connecting: "CONNECTING...",
             }}
           />
