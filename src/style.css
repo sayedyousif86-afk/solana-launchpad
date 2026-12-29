@@ -208,7 +208,7 @@ select:focus-visible {
   box-shadow: 0 6px 22px rgba(22, 227, 106, 0.35) !important;
 }
 
-/* Connected state – cleaner look */
+/* Connected state */
 .wallet-adapter-button.wallet-button[data-connected="true"],
 .wallet-adapter-button.wallet-button:has(.wallet-adapter-button-start-icon) {
   background: #111a14 !important;
@@ -437,7 +437,7 @@ select:focus-visible {
   color: var(--green);
 }
 
-/* ===== Market toolbar (fixes refresh button clash) ===== */
+/* ===== Market toolbar ===== */
 .market-toolbar {
   display: flex;
   align-items: center;
@@ -1130,7 +1130,7 @@ select:focus-visible {
   border-radius: 6px;
 }
 
-/* TOKEN DETAIL PAGE */
+/* ===== TOKEN DETAIL PAGE ===== */
 
 .token-page {
   width: 100%;
@@ -1721,7 +1721,7 @@ select:focus-visible {
   margin-bottom: 0;
 }
 
-/* Loading spinner for refresh icons */
+/* Loading spinner */
 .loading-icon {
   animation: spin 0.9s linear infinite;
 }
@@ -1731,7 +1731,7 @@ select:focus-visible {
   to { transform: rotate(360deg); }
 }
 
-/* RESPONSIVE LAYOUT */
+/* RESPONSIVE */
 
 @media (max-width: 1150px) {
   .topbar {
@@ -1778,8 +1778,6 @@ select:focus-visible {
     grid-row: 1;
   }
 }
-
-/* MOBILE HEADER: TOP ROW + FULL-WIDTH SEARCH ROW */
 
 @media (max-width: 760px) {
   .topbar {
@@ -1970,8 +1968,6 @@ select:focus-visible {
     justify-content: flex-start;
   }
 
-  /* TOKEN PAGE MOBILE LAYOUT */
-
   .token-page {
     width: 100%;
     max-width: 100%;
@@ -2146,4 +2142,86 @@ select:focus-visible {
   .token-section-card {
     padding: 13px;
   }
+}
+
+/* =====================================================
+   Wallet Modal – Pump.fun style
+   ===================================================== */
+
+.wallet-adapter-modal-wrapper {
+  background: rgba(0, 0, 0, 0.72) !important;
+  backdrop-filter: blur(8px);
+}
+
+.wallet-adapter-modal {
+  background: #0d1210 !important;
+  border: 1px solid #1f2a24 !important;
+  border-radius: 18px !important;
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.55) !important;
+  max-width: 400px !important;
+  width: 92% !important;
+  overflow: hidden !important;
+}
+
+.wallet-adapter-modal-title {
+  color: #ffffff !important;
+  font-size: 18px !important;
+  font-weight: 800 !important;
+  letter-spacing: -0.3px !important;
+  padding: 22px 22px 6px !important;
+}
+
+.wallet-adapter-modal-list {
+  margin: 0 !important;
+  padding: 10px 14px 18px !important;
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 8px !important;
+}
+
+.wallet-adapter-modal-list li {
+  margin: 0 !important;
+}
+
+.wallet-adapter-button {
+  background: #141c17 !important;
+  border: 1px solid #25322b !important;
+  border-radius: 12px !important;
+  color: #e8f0ea !important;
+  font-weight: 600 !important;
+  font-size: 14px !important;
+  height: 52px !important;
+  transition: all 0.18s ease !important;
+}
+
+.wallet-adapter-button:hover {
+  background: #1a2420 !important;
+  border-color: rgba(22, 227, 106, 0.45) !important;
+  color: #ffffff !important;
+}
+
+.wallet-adapter-button-start-icon,
+.wallet-adapter-button-end-icon {
+  margin: 0 10px !important;
+}
+
+.wallet-adapter-modal-button-close {
+  background: transparent !important;
+  color: #8a958c !important;
+  top: 16px !important;
+  right: 16px !important;
+}
+
+.wallet-adapter-modal-button-close:hover {
+  color: #ffffff !important;
+}
+
+.wallet-adapter-modal-collapse-button {
+  color: #16e36a !important;
+  font-weight: 600 !important;
+  margin-top: 6px !important;
+}
+
+.wallet-adapter-modal-collapse-button:hover {
+  color: #38f17f !important;
 }
