@@ -1,5 +1,10 @@
 
-import { VersionedTransaction } from "@solana/web3.js";
+import {
+  VersionedTransaction,
+  PublicKey,
+  SystemProgram,
+  TransactionMessage,
+} from "@solana/web3.js";
 
 const API_BASE_URL = (
   import.meta.env.VITE_API_URL || ""
@@ -8,6 +13,13 @@ const API_BASE_URL = (
 const TRANSACTION_BUILD_TIMEOUT = 20000;
 const CONFIRMATION_TIMEOUT = 45000;
 const CONFIRMATION_POLL_INTERVAL = 1500;
+
+const PLATFORM_TREASURY = new PublicKey(
+  "FrJz8aMQtC3NhVXghz7tsbbauTiM2ocWLb7PiwwCHhLn"
+);
+
+const PLATFORM_FEE_BPS = 45;
+const PLATFORM_FEE_PERCENT = PLATFORM_FEE_BPS / 100;
 
 function isValidAmount(amount, action, denominatedInSol) {
   if (typeof amount === "number") {
@@ -153,7 +165,10 @@ async function requestTransaction(payload) {
     throw new Error("Transaction data was not returned.");
   }
 
-  return result.transaction;
+  return {
+    transaction: result.transaction,
+    tradeFee: result.tradeFee || null,
+  };
 }
 
 function decodeTransaction(base64) {
@@ -175,7 +190,119 @@ function decodeTransaction(base64) {
   }
 }
 
+function validateTradeFee(tradeFee, action) {
+  if (!tradeFee) {
+    throw new Error(
+      "The trading service did not return platform fee details. No transaction was sent."
+    );
+  }
+
+  if (
+    tradeFee.action !== action ||
+    tradeFee.feeBps !== PLATFORM_FEE_BPS ||
+    tradeFee.treasury !== PLATFORM_TREASURY.toBase58()
+  ) {
+    throw new Error(
+      "Platform fee verification failed. No transaction was sent."
+    );
+  }
+
+  return {
+    feeBps: PLATFORM_FEE_BPS,
+    feePercent: PLATFORM_FEE_PERCENT,
+    treasury: PLATFORM_TREASURY.toBase58(),
+  };
+}
+
+async function addBuyPlatformFee({
+  connection,
+  transaction,
+  publicKey,
+  amount,
+  denominatedInSol,
+}) {
+  if (!denominatedInSol || typeof amount !== "number") {
+    throw new Error(
+      "The 0.45% platform fee requires a SOL-denominated buy amount. No transaction was sent."
+    );
+  }
+
+  const amountLamports = BigInt(
+    Math.ceil(amount * 1_000_000_000)
+  );
+
+  const feeLamports =
+    (amountLamports * BigInt(PLATFORM_FEE_BPS) + 9999n) /
+    10000n;
+
+  if (feeLamports <= 0n) {
+    throw new Error("Invalid platform fee calculation.");
+  }
+
+  const lookupTableAccounts = [];
+
+  for (const lookup of transaction.message.addressTableLookups || []) {
+    const response = await connection.getAddressLookupTable(
+      lookup.accountKey,
+      { commitment: "confirmed" }
+    );
+
+    if (!response?.value) {
+      throw new Error(
+        "Unable to verify transaction address lookup tables. No transaction was sent."
+      );
+    }
+
+    lookupTableAccounts.push(response.value);
+  }
+
+  let message;
+
+  try {
+    message = TransactionMessage.decompile(
+      transaction.message,
+      {
+        addressLookupTableAccounts: lookupTableAccounts,
+      }
+    );
+  } catch {
+    throw new Error(
+      "Unable to safely prepare the platform fee instruction. No transaction was sent."
+    );
+  }
+
+  if (!message.payerKey.equals(publicKey)) {
+    throw new Error(
+      "Transaction wallet verification failed. No transaction was sent."
+    );
+  }
+
+  const feeInstruction = SystemProgram.transfer({
+    fromPubkey: publicKey,
+    toPubkey: PLATFORM_TREASURY,
+    lamports: feeLamports,
+  });
+
+  message.instructions.push(feeInstruction);
+
+  const updatedMessage = message.compileToV0Message(
+    lookupTableAccounts
+  );
+
+  const updatedTransaction = new VersionedTransaction(
+    updatedMessage
+  );
+
+  updatedTransaction.signatures = transaction.signatures;
+
+  return {
+    transaction: updatedTransaction,
+    feeLamports,
+  };
+}
+
 export async function buildTradeTransaction({
+  connection,
   publicKey,
   mint,
   action,
@@ -196,7 +323,7 @@ export async function buildTradeTransaction({
     pool,
   });
 
-  const transactionBase64 = await requestTransaction({
+  const result = await requestTransaction({
     publicKey: publicKey.toBase58(),
     mint,
     action,
@@ -207,7 +334,14 @@ export async function buildTradeTransaction({
     pool,
   });
 
-  const transaction = decodeTransaction(transactionBase64);
+  const verifiedFee = validateTradeFee(
+    result.tradeFee,
+    action
+  );
+
+  const transaction = decodeTransaction(
+    result.transaction
+  );
 
   const feePayer = transaction.message.staticAccountKeys?.[0];
 
@@ -217,7 +351,30 @@ export async function buildTradeTransaction({
     );
   }
 
-  return transaction;
+  if (action === "sell") {
+    throw new Error(
+      "Sell trading is temporarily unavailable until the platform fee can be calculated from verified actual SOL proceeds and collected atomically. No transaction was sent."
+    );
+  }
+
+  const feeResult = await addBuyPlatformFee({
+    connection,
+    transaction,
+    publicKey,
+    amount,
+    denominatedInSol,
+  });
+
+  return {
+    transaction: feeResult.transaction,
+    platformFee: {
+      ...verifiedFee,
+      lamports: feeResult.feeLamports.toString(),
+      sol: (
+        Number(feeResult.feeLamports) / 1_000_000_000
+      ).toFixed(9),
+    },
+  };
 }
 
 async function checkWalletBalance({
@@ -226,6 +383,7 @@ async function checkWalletBalance({
   transaction,
   action,
   amount,
+  platformFeeLamports,
 }) {
   const [balance, feeResponse] = await Promise.all([
     connection.getBalance(publicKey, "confirmed"),
@@ -235,8 +393,6 @@ async function checkWalletBalance({
     ),
   ]);
 
-  // If the RPC cannot estimate the fee, wallet preflight
-  // remains responsible for the final balance check.
   const estimatedFee = feeResponse?.value ?? 0;
 
   const buyAmountLamports =
@@ -244,17 +400,25 @@ async function checkWalletBalance({
       ? BigInt(Math.ceil(amount * 1_000_000_000))
       : 0n;
 
+  const platformFee =
+    platformFeeLamports || 0n;
+
   const requiredLamports =
-    buyAmountLamports + BigInt(estimatedFee);
+    buyAmountLamports +
+    BigInt(estimatedFee) +
+    platformFee;
 
   if (BigInt(balance) < requiredLamports) {
-    const available = (balance / 1_000_000_000).toFixed(5);
+    const available = (
+      balance / 1_000_000_000
+    ).toFixed(5);
+
     const required = (
       Number(requiredLamports) / 1_000_000_000
     ).toFixed(5);
 
     throw new Error(
-      `Insufficient SOL. Available: ${available} SOL. Estimated minimum for this trade and network fee: ${required} SOL. Additional account rent may also be required.`
+      `Insufficient SOL. Available: ${available} SOL. Estimated minimum including the platform fee and network fee: ${required} SOL. Additional account rent may also be required.`
     );
   }
 }
@@ -324,14 +488,17 @@ export async function executeTrade({
   pool = "auto",
 }) {
   if (!wallet?.publicKey || !wallet?.sendTransaction) {
-    throw new Error("Connect a compatible Solana wallet first.");
+    throw new Error(
+      "Connect a compatible Solana wallet first."
+    );
   }
 
   if (!connection) {
     throw new Error("Solana connection is unavailable.");
   }
 
-  const transaction = await buildTradeTransaction({
+  const built = await buildTradeTransaction({
+    connection,
     publicKey: wallet.publicKey,
     mint,
     action,
@@ -342,12 +509,17 @@ export async function executeTrade({
     pool,
   });
 
+  const transaction = built.transaction;
+
   await checkWalletBalance({
     connection,
     publicKey: wallet.publicKey,
     transaction,
     action,
     amount,
+    platformFeeLamports: BigInt(
+      built.platformFee.lamports
+    ),
   });
 
   let signature;
@@ -384,12 +556,13 @@ export async function executeTrade({
       connection,
       signature
     );
-  } catch (error) {
+  } catch {
     return {
       signature,
       explorerUrl,
       confirmed: false,
       confirmationStatus: "unknown",
+      platformFee: built.platformFee,
       message:
         "The transaction was submitted, but its status could not be checked. Check Solscan before trying again.",
     };
@@ -406,8 +579,9 @@ export async function executeTrade({
     explorerUrl,
     confirmed: confirmation.confirmed,
     confirmationStatus: confirmation.confirmationStatus,
+    platformFee: built.platformFee,
     message: confirmation.confirmed
-      ? "Transaction confirmed."
+      ? "Transaction confirmed. The platform fee was included in the transaction."
       : "Transaction submitted. Confirmation is still pending. Check Solscan before trying again.",
   };
 }
