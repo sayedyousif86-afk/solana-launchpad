@@ -1,48 +1,58 @@
 
 import nacl from "tweetnacl";
 import bs58 from "bs58";
-import { PublicKey, VersionedTransaction } from "@solana/web3.js";
+import { Connection, PublicKey } from "@solana/web3.js";
 
-const SESSION_KEY = "launchpad_phantom_session";
+const SESSION_KEY = "launchpad_phantom_safari";
 const PENDING_KEY = "launchpad_phantom_pending";
+const RESULT_KEY = "launchpad_phantom_result";
+const ERROR_KEY = "launchpad_phantom_error";
 
-const PHANTOM_URL = "https://phantom.com/ul/v1";
+const PHANTOM_CONNECT_URL = "https://phantom.com/ul/v1/connect";
+const PHANTOM_SIGN_URL = "https://phantom.com/ul/v1/signTransaction";
+const SOLANA_RPC = "https://api.mainnet-beta.solana.com";
 
-let keyPair = null;
-let sharedSecret = null;
-let session = null;
-let walletPublicKey = null;
-
-function save(key, value) {
-  sessionStorage.setItem(key, JSON.stringify(value));
+function saveSession(session) {
+  sessionStorage.setItem(SESSION_KEY, JSON.stringify(session));
 }
 
-function read(key) {
+function getStoredSession() {
   try {
-    return JSON.parse(sessionStorage.getItem(key) || "null");
+    const value = sessionStorage.getItem(SESSION_KEY);
+    if (!value) return null;
+
+    const session = JSON.parse(value);
+
+    if (
+      !session.publicKey ||
+      !session.session ||
+      !session.sharedSecret ||
+      !session.phantomEncryptionPublicKey
+    ) {
+      return null;
+    }
+
+    return session;
   } catch {
     return null;
   }
 }
 
-function makeRedirect(action) {
-  const url = new URL(window.location.origin + "/");
+function getRedirectUrl(action) {
+  const url = new URL(window.location.href);
+
+  url.search = "";
+  url.hash = "";
   url.searchParams.set("phantom_action", action);
+
   return url.toString();
 }
 
-function encryptPayload(payload) {
-  if (!sharedSecret) {
-    throw new Error("Phantom wallet session is unavailable.");
-  }
-
+function encryptPayload(payload, sharedSecret) {
   const nonce = nacl.randomBytes(24);
-  const message = new TextEncoder().encode(
-    JSON.stringify(payload)
-  );
 
   const encrypted = nacl.box.after(
-    message,
+    new TextEncoder().encode(JSON.stringify(payload)),
     nonce,
     sharedSecret
   );
@@ -53,11 +63,7 @@ function encryptPayload(payload) {
   };
 }
 
-function decryptPayload(data, nonce) {
-  if (!sharedSecret) {
-    throw new Error("Phantom encryption session is unavailable.");
-  }
-
+function decryptPayload(data, nonce, sharedSecret) {
   const decrypted = nacl.box.open.after(
     bs58.decode(data),
     bs58.decode(nonce),
@@ -65,75 +71,127 @@ function decryptPayload(data, nonce) {
   );
 
   if (!decrypted) {
-    throw new Error("Phantom response verification failed.");
+    throw new Error("Could not verify Phantom's encrypted response.");
   }
 
-  return JSON.parse(
-    new TextDecoder().decode(decrypted)
-  );
-}
-
-function restoreSession() {
-  const saved = read(SESSION_KEY);
-
-  if (!saved) return false;
-
-  try {
-    keyPair = {
-      publicKey: bs58.decode(saved.dappPublicKey),
-      secretKey: bs58.decode(saved.dappSecretKey),
-    };
-
-    sharedSecret = bs58.decode(saved.sharedSecret);
-    session = saved.session;
-    walletPublicKey = new PublicKey(saved.publicKey);
-
-    return true;
-  } catch {
-    disconnectPhantomSafari();
-    return false;
-  }
+  return JSON.parse(new TextDecoder().decode(decrypted));
 }
 
 export function getPhantomSafariSession() {
-  if (!walletPublicKey) {
-    restoreSession();
+  const session = getStoredSession();
+
+  if (!session) return null;
+
+  try {
+    return {
+      ...session,
+      publicKey: new PublicKey(session.publicKey),
+    };
+  } catch {
+    return null;
   }
-
-  if (!walletPublicKey || !session) return null;
-
-  return {
-    publicKey: walletPublicKey,
-    session,
-  };
 }
 
 export function connectPhantomSafari() {
   if (!window.isSecureContext) {
-    throw new Error("HTTPS is required.");
+    throw new Error("Phantom connection requires HTTPS.");
   }
 
-  keyPair = nacl.box.keyPair();
-  sharedSecret = null;
-  session = null;
-  walletPublicKey = null;
+  const keyPair = nacl.box.keyPair();
 
-  save(PENDING_KEY, {
-    dappPublicKey: bs58.encode(keyPair.publicKey),
-    dappSecretKey: bs58.encode(keyPair.secretKey),
-  });
+  sessionStorage.setItem(
+    PENDING_KEY,
+    JSON.stringify({
+      action: "connect",
+      secretKey: bs58.encode(keyPair.secretKey),
+    })
+  );
 
   const params = new URLSearchParams({
     app_url: window.location.origin,
-    dapp_encryption_public_key: bs58.encode(
-      keyPair.publicKey
-    ),
-    redirect_link: makeRedirect("connect"),
+    dapp_encryption_public_key: bs58.encode(keyPair.publicKey),
+    redirect_link: getRedirectUrl("connect"),
     cluster: "mainnet-beta",
   });
 
-  window.location.href =
-    `${PHANTOM_URL}/connect?${params.toString()}`;
+  window.location.assign(
+    `${PHANTOM_CONNECT_URL}?${params.toString()}`
+  );
+}
+
+export function signPhantomSafariTransaction(
+  transaction,
+  connection,
+  options = {}
+) {
+  const session = getStoredSession();
+
+  if (!session) {
+    throw new Error("Connect Phantom before signing a transaction.");
+  }
+
+  if (!transaction || typeof transaction.serialize !== "function") {
+    throw new Error("Invalid Solana transaction.");
+  }
+
+  const sharedSecret = bs58.decode(session.sharedSecret);
+
+  const serialized = transaction.serialize({
+    requireAllSignatures: false,
+    verifySignatures: false,
+  });
+
+  const encrypted = encryptPayload(
+    {
+      transaction: bs58.encode(serialized),
+      session: session.session,
+    },
+    sharedSecret
+  );
+
+  sessionStorage.setItem(
+    PENDING_KEY,
+    JSON.stringify({
+      action: "signTransaction",
+      blockhash: transaction.recentBlockhash ||
+        transaction.message?.recentBlockhash ||
+        null,
+      lastValidBlockHeight: options.lastValidBlockHeight || null,
+    })
+  );
+
+  const params = new URLSearchParams({
+    dapp_encryption_public_key: bs58.encode(
+      nacl.box.keyPair().publicKey
+    ),
+    nonce: encrypted.nonce,
+    redirect_link: getRedirectUrl("signTransaction"),
+    payload: encrypted.payload,
+  });
+
+  // Phantom requires the same dApp encryption public key
+  // used when establishing the session.
+  const storedKeyPair = session.dappKeyPair;
+
+  if (!storedKeyPair?.publicKey) {
+    sessionStorage.removeItem(PENDING_KEY);
+    throw new Error(
+      "The Phantom encryption key is missing. Disconnect and reconnect Phantom."
+    );
+  }
+
+  params.set(
+    "dapp_encryption_public_key",
+    storedKeyPair.publicKey
+  );
+
+  window.location.assign(
+    `${PHANTOM_SIGN_URL}?${params.toString()}`
+  );
+
+  // The browser navigates to Phantom. The original page's
+  // JavaScript promise cannot continue after that navigation.
+  return new Promise(() => {});
 }
 
 export function handlePhantomSafariCallback() {
@@ -142,131 +200,179 @@ export function handlePhantomSafariCallback() {
 
   if (!action) return null;
 
-  const errorMessage =
-    url.searchParams.get("errorMessage");
+  const pendingValue = sessionStorage.getItem(PENDING_KEY);
 
-  const errorCode = url.searchParams.get("errorCode");
+  if (!pendingValue) {
+    sessionStorage.setItem(
+      ERROR_KEY,
+      "The pending Phantom request was not found. Please reconnect."
+    );
+    cleanCallbackUrl(url);
+    return null;
+  }
 
-  if (errorMessage || errorCode) {
-    window.history.replaceState({}, "", url.pathname);
+  const pending = JSON.parse(pendingValue);
 
+  try {
     if (action === "connect") {
+      const phantomPublicKey = url.searchParams.get(
+        "phantom_encryption_public_key"
+      );
+      const nonce = url.searchParams.get("nonce");
+      const data = url.searchParams.get("data");
+
+      if (!phantomPublicKey || !nonce || !data) {
+        throw new Error("Phantom returned incomplete connection data.");
+      }
+
+      const keyPair = nacl.box.keyPair();
+      const pendingSecretKey = bs58.decode(pending.secretKey);
+
+      // Recreate the original keypair from the saved secret key.
+      const originalKeyPair = nacl.box.keyPair.fromSecretKey(
+        pendingSecretKey
+      );
+
+      const sharedSecret = nacl.box.before(
+        bs58.decode(phantomPublicKey),
+        originalKeyPair.secretKey
+      );
+
+      const response = decryptPayload(
+        data,
+        nonce,
+        sharedSecret
+      );
+
+      if (!response.public_key || !response.session) {
+        throw new Error("Phantom returned an invalid connection.");
+      }
+
+      saveSession({
+        publicKey: new PublicKey(response.public_key).toBase58(),
+        session: response.session,
+        sharedSecret: bs58.encode(sharedSecret),
+        phantomEncryptionPublicKey: phantomPublicKey,
+        dappKeyPair: {
+          publicKey: bs58.encode(originalKeyPair.publicKey),
+          secretKey: bs58.encode(originalKeyPair.secretKey),
+        },
+      });
+
       sessionStorage.removeItem(PENDING_KEY);
+      sessionStorage.removeItem(ERROR_KEY);
+      cleanCallbackUrl(url);
+
+      return {
+        action: "connect",
+        publicKey: response.public_key,
+      };
     }
 
-    throw new Error(
-      errorMessage || `Phantom rejected the request (${errorCode}).`
-    );
-  }
+    if (action === "signTransaction") {
+      const session = getStoredSession();
 
-  const data = url.searchParams.get("data");
-  const nonce = url.searchParams.get("nonce");
+      if (!session) {
+        throw new Error("Your Phantom session is no longer available.");
+      }
 
-  if (!data || !nonce) {
-    throw new Error("Phantom returned incomplete callback data.");
-  }
+      const nonce = url.searchParams.get("nonce");
+      const data = url.searchParams.get("data");
 
-  if (action === "connect") {
-    const pending = read(PENDING_KEY);
+      if (!nonce || !data) {
+        throw new Error("Phantom returned incomplete signing data.");
+      }
 
-    if (!pending) {
-      throw new Error("Pending wallet connection was not found.");
+      const response = decryptPayload(
+        data,
+        nonce,
+        bs58.decode(session.sharedSecret)
+      );
+
+      if (!response.transaction) {
+        throw new Error("Phantom did not return a signed transaction.");
+      }
+
+      const rawTransaction = bs58.decode(response.transaction);
+
+      sessionStorage.removeItem(PENDING_KEY);
+      cleanCallbackUrl(url);
+
+      submitSignedTransaction(rawTransaction);
+      return { action: "signTransaction", submitted: true };
     }
 
-    keyPair = {
-      publicKey: bs58.decode(pending.dappPublicKey),
-      secretKey: bs58.decode(pending.dappSecretKey),
-    };
-
-    const phantomKey = url.searchParams.get(
-      "phantom_encryption_public_key"
-    );
-
-    if (!phantomKey) {
-      throw new Error("Phantom encryption key is missing.");
-    }
-
-    sharedSecret = nacl.box.before(
-      bs58.decode(phantomKey),
-      keyPair.secretKey
-    );
-
-    const response = decryptPayload(data, nonce);
-
-    if (!response.public_key || !response.session) {
-      throw new Error("Invalid Phantom connection response.");
-    }
-
-    walletPublicKey = new PublicKey(response.public_key);
-    session = response.session;
-
-    save(SESSION_KEY, {
-      publicKey: walletPublicKey.toBase58(),
-      session,
-      sharedSecret: bs58.encode(sharedSecret),
-      dappPublicKey: pending.dappPublicKey,
-      dappSecretKey: pending.dappSecretKey,
-    });
-
+    throw new Error("Unknown Phantom callback action.");
+  } catch (error) {
     sessionStorage.removeItem(PENDING_KEY);
-  } else {
-    if (!restoreSession()) {
-      throw new Error("Wallet session expired. Connect again.");
-    }
-
-    const response = decryptPayload(data, nonce);
-
-    window.history.replaceState({}, "", url.pathname);
-
-    return {
-      action,
-      ...response,
-    };
+    sessionStorage.setItem(
+      ERROR_KEY,
+      error?.message || "Phantom connection failed."
+    );
+    cleanCallbackUrl(url);
+    return null;
   }
-
-  window.history.replaceState({}, "", url.pathname);
-
-  return {
-    action: "connect",
-    publicKey: walletPublicKey,
-  };
 }
 
-export function signPhantomSafariTransaction(transaction) {
-  if (!restoreSession()) {
-    throw new Error("Connect Phantom before signing.");
+async function submitSignedTransaction(rawTransaction) {
+  try {
+    const connection = new Connection(SOLANA_RPC, "confirmed");
+
+    const signature = await connection.sendRawTransaction(
+      rawTransaction,
+      {
+        skipPreflight: false,
+        maxRetries: 3,
+      }
+    );
+
+    sessionStorage.setItem(
+      RESULT_KEY,
+      JSON.stringify({
+        signature,
+        submittedAt: new Date().toISOString(),
+      })
+    );
+
+    sessionStorage.removeItem(ERROR_KEY);
+  } catch (error) {
+    sessionStorage.setItem(
+      ERROR_KEY,
+      error?.message || "Could not submit the signed transaction."
+    );
   }
+}
 
-  if (!(transaction instanceof VersionedTransaction)) {
-    throw new Error("Expected a Solana versioned transaction.");
+function cleanCallbackUrl(url) {
+  url.searchParams.delete("phantom_action");
+  url.searchParams.delete("phantom_encryption_public_key");
+  url.searchParams.delete("nonce");
+  url.searchParams.delete("data");
+  url.searchParams.delete("errorMessage");
+
+  window.history.replaceState(
+    {},
+    document.title,
+    url.pathname + url.search + url.hash
+  );
+}
+
+export function getPhantomSafariLastResult() {
+  try {
+    const value = sessionStorage.getItem(RESULT_KEY);
+    return value ? JSON.parse(value) : null;
+  } catch {
+    return null;
   }
+}
 
-  const serialized = transaction.serialize();
-
-  const encrypted = encryptPayload({
-    transaction: bs58.encode(serialized),
-    session,
-  });
-
-  const params = new URLSearchParams({
-    dapp_encryption_public_key: bs58.encode(
-      keyPair.publicKey
-    ),
-    nonce: encrypted.nonce,
-    payload: encrypted.payload,
-    redirect_link: makeRedirect("signTransaction"),
-  });
-
-  window.location.href =
-    `${PHANTOM_URL}/signTransaction?${params.toString()}`;
+export function getPhantomSafariError() {
+  return sessionStorage.getItem(ERROR_KEY);
 }
 
 export function disconnectPhantomSafari() {
   sessionStorage.removeItem(SESSION_KEY);
   sessionStorage.removeItem(PENDING_KEY);
-
-  keyPair = null;
-  sharedSecret = null;
-  session = null;
-  walletPublicKey = null;
+  sessionStorage.removeItem(RESULT_KEY);
+  sessionStorage.removeItem(ERROR_KEY);
 }
