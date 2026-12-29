@@ -9,6 +9,7 @@ import {
   Activity,
   RefreshCw,
   AlertCircle,
+  CheckCircle2,
 } from "lucide-react";
 
 import TradePanel from "./TradePanel";
@@ -19,8 +20,9 @@ const RPC_URL = "https://solana-rpc.publicnode.com";
 const PUMP_PROGRAM_ID =
   "6EF8rrecthR5Dkzon8Nwu78hRvfCKubJ14M5uBEwF6P";
 
-const GLOBAL_ACCOUNT =
-  "4wTV1YmiEkRvAtNtsSGPtUrqRYQMe5SKy2uB4Jjaxnjf";
+// Standard Pump.fun curve: 793.1 million tokens available for sale.
+// Token amounts use 6 decimals.
+const INITIAL_REAL_TOKEN_RESERVES = 793_100_000_000_000n;
 
 const connection = new Connection(RPC_URL, "confirmed");
 
@@ -71,7 +73,7 @@ function formatChange(value) {
 }
 
 function readU64(buffer, offset) {
-  return Number(buffer.readBigUInt64LE(offset));
+  return buffer.readBigUInt64LE(offset);
 }
 
 function formatDate(timestamp) {
@@ -83,9 +85,8 @@ async function getPumpCurve(mint) {
   try {
     const mintKey = new PublicKey(mint);
     const programId = new PublicKey(PUMP_PROGRAM_ID);
-    const globalKey = new PublicKey(GLOBAL_ACCOUNT);
 
-    const [curve] = PublicKey.findProgramAddressSync(
+    const [curveAddress] = PublicKey.findProgramAddressSync(
       [
         Buffer.from("bonding-curve"),
         mintKey.toBuffer(),
@@ -93,22 +94,27 @@ async function getPumpCurve(mint) {
       programId
     );
 
-    const [curveInfo, globalInfo] = await Promise.all([
-      connection.getAccountInfo(curve),
-      connection.getAccountInfo(globalKey),
-    ]);
+    const curveInfo = await connection.getAccountInfo(
+      curveAddress,
+      "confirmed"
+    );
 
-    if (!curveInfo?.data || !globalInfo?.data) {
+    if (!curveInfo?.data || curveInfo.data.length < 49) {
+      return null;
+    }
+
+    // Only decode accounts owned by the Pump.fun program.
+    if (!curveInfo.owner.equals(programId)) {
       return null;
     }
 
     const curveData = curveInfo.data;
 
-    if (
-      !PUMP_CURVE_DISCRIMINATOR.every(
-        (byte, index) => curveData[index] === byte
-      )
-    ) {
+    const validDiscriminator = PUMP_CURVE_DISCRIMINATOR.every(
+      (byte, index) => curveData[index] === byte
+    );
+
+    if (!validDiscriminator) {
       return null;
     }
 
@@ -116,31 +122,39 @@ async function getPumpCurve(mint) {
     const virtualSolReserves = readU64(curveData, 16);
     const realTokenReserves = readU64(curveData, 24);
     const realSolReserves = readU64(curveData, 32);
+    const tokenTotalSupply = readU64(curveData, 40);
     const complete = curveData[48] === 1;
 
-    const tokenTotalSupply = readU64(globalInfo.data, 81);
-
+    // Progress is based on tokens sold from the initial
+    // sellable curve reserves, not total token supply.
     const soldTokens =
-      tokenTotalSupply > 0
-        ? tokenTotalSupply - realTokenReserves
-        : 0;
+      INITIAL_REAL_TOKEN_RESERVES > realTokenReserves
+        ? INITIAL_REAL_TOKEN_RESERVES - realTokenReserves
+        : 0n;
 
-    const progress =
-      tokenTotalSupply > 0
-        ? Math.min(
-            100,
-            Math.max(0, (soldTokens / tokenTotalSupply) * 100)
+    const progress = complete
+      ? 100
+      : Math.min(
+          100,
+          Math.max(
+            0,
+            Number(
+              (soldTokens * 10000n) /
+              INITIAL_REAL_TOKEN_RESERVES
+            ) / 100
           )
-        : 0;
+        );
 
     return {
-      virtualTokenReserves,
-      virtualSolReserves,
-      realTokenReserves,
-      realSolReserves,
-      tokenTotalSupply,
+      virtualTokenReserves: virtualTokenReserves.toString(),
+      virtualSolReserves: virtualSolReserves.toString(),
+      realTokenReserves: realTokenReserves.toString(),
+      realSolReserves: realSolReserves.toString(),
+      tokenTotalSupply: tokenTotalSupply.toString(),
       progress,
       complete,
+      status: complete ? "Graduated" : "Bonding curve",
+      curveAddress: curveAddress.toBase58(),
     };
   } catch (error) {
     console.error("Bonding curve error:", error);
@@ -152,10 +166,11 @@ async function getRecentActivity(mint) {
   try {
     const address = new PublicKey(mint);
 
-    const signatures =
-      await connection.getSignaturesForAddress(address, {
-        limit: 8,
-      });
+    const signatures = await connection.getSignaturesForAddress(
+      address,
+      { limit: 8 },
+      "confirmed"
+    );
 
     return signatures || [];
   } catch (error) {
@@ -164,8 +179,11 @@ async function getRecentActivity(mint) {
   }
 }
 
-export default function TokenPage({ token, mint: suppliedMint, onBack }) {
-  // Accept the complete token object passed by App.jsx.
+export default function TokenPage({
+  token,
+  mint: suppliedMint,
+  onBack,
+}) {
   const mint =
     suppliedMint ||
     token?.mint ||
@@ -174,7 +192,6 @@ export default function TokenPage({ token, mint: suppliedMint, onBack }) {
     token?.baseToken?.address ||
     "";
 
-  // Preserve the original token information while market data loads.
   const [market, setMarket] = useState(null);
   const [curve, setCurve] = useState(null);
   const [activity, setActivity] = useState([]);
@@ -195,7 +212,9 @@ export default function TokenPage({ token, mint: suppliedMint, onBack }) {
       setError("");
     } catch (err) {
       console.error("Market refresh error:", err);
-      setError("Unable to load live market data. Showing available token information.");
+      setError(
+        "Unable to load live market data. Showing available token information."
+      );
     } finally {
       setLoading(false);
     }
@@ -220,12 +239,14 @@ export default function TokenPage({ token, mint: suppliedMint, onBack }) {
   const handleRefresh = async () => {
     setRefreshing(true);
 
-    await Promise.all([
-      refreshMarket(),
-      refreshOnChain(),
-    ]);
-
-    setRefreshing(false);
+    try {
+      await Promise.all([
+        refreshMarket(),
+        refreshOnChain(),
+      ]);
+    } finally {
+      setRefreshing(false);
+    }
   };
 
   useEffect(() => {
@@ -241,7 +262,7 @@ export default function TokenPage({ token, mint: suppliedMint, onBack }) {
     refreshOnChain();
 
     const marketInterval = setInterval(refreshMarket, 15000);
-    const chainInterval = setInterval(refreshOnChain, 30000);
+    const chainInterval = setInterval(refreshOnChain, 15000);
 
     return () => {
       clearInterval(marketInterval);
@@ -249,8 +270,6 @@ export default function TokenPage({ token, mint: suppliedMint, onBack }) {
     };
   }, [mint, refreshMarket, refreshOnChain]);
 
-  // DexScreener returns flat normalized fields.
-  // Keep the original selected token as the fallback.
   const tokenName =
     market?.name ||
     market?.baseToken?.name ||
@@ -283,14 +302,14 @@ export default function TokenPage({ token, mint: suppliedMint, onBack }) {
     token?.change;
 
   const liquidity =
-    market?.liquidity ??
     market?.liquidity?.usd ??
+    market?.liquidity ??
     market?.liquidityUsd ??
     token?.liquidity;
 
   const volume =
-    market?.volume ??
     market?.volume?.h24 ??
+    market?.volume ??
     market?.volume24h ??
     token?.volume;
 
@@ -314,6 +333,8 @@ export default function TokenPage({ token, mint: suppliedMint, onBack }) {
       console.error("Copy failed:", err);
     }
   };
+
+  const isGraduated = curve?.complete === true;
 
   return (
     <div className="token-page">
@@ -382,7 +403,9 @@ export default function TokenPage({ token, mint: suppliedMint, onBack }) {
 
             <span
               className={`token-price-change ${
-                Number(priceChange) >= 0 ? "positive" : "negative"
+                Number(priceChange) >= 0
+                  ? "positive"
+                  : "negative"
               }`}
             >
               <TrendingUp size={14} />
@@ -411,7 +434,13 @@ export default function TokenPage({ token, mint: suppliedMint, onBack }) {
 
           <div className="token-stat-card">
             <span>24h change</span>
-            <strong className={Number(priceChange) >= 0 ? "positive" : "negative"}>
+            <strong
+              className={
+                Number(priceChange) >= 0
+                  ? "positive"
+                  : "negative"
+              }
+            >
               {formatChange(priceChange)}
             </strong>
           </div>
@@ -440,7 +469,9 @@ export default function TokenPage({ token, mint: suppliedMint, onBack }) {
               >
                 <RefreshCw
                   size={15}
-                  className={refreshing ? "token-spin" : ""}
+                  className={
+                    refreshing ? "token-spin" : ""
+                  }
                 />
                 <span>Refresh</span>
               </button>
@@ -482,41 +513,110 @@ export default function TokenPage({ token, mint: suppliedMint, onBack }) {
 
             {curve ? (
               <>
+                <div className="token-curve-status">
+                  {isGraduated ? (
+                    <>
+                      <CheckCircle2 size={18} />
+                      <strong>Graduated</strong>
+                      <span>
+                        Bonding curve completed
+                      </span>
+                    </>
+                  ) : (
+                    <>
+                      <Activity size={18} />
+                      <strong>Bonding curve active</strong>
+                      <span>
+                        Trading on the launch curve
+                      </span>
+                    </>
+                  )}
+                </div>
+
                 <div className="token-curve-progress-header">
-                  <span>Progress</span>
+                  <span>Graduation progress</span>
                   <strong>
-                    {curve.complete
-                      ? "Complete"
-                      : `${curve.progress.toFixed(2)}%`}
+                    {curve.progress.toFixed(2)}%
                   </strong>
                 </div>
 
-                <div className="token-curve-track">
+                <div
+                  className="token-curve-track"
+                  role="progressbar"
+                  aria-valuenow={curve.progress}
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                  aria-label="Bonding curve graduation progress"
+                >
                   <div
                     className="token-curve-fill"
-                    style={{ width: `${curve.progress}%` }}
+                    style={{
+                      width: `${curve.progress}%`,
+                    }}
                   />
                 </div>
 
                 <div className="token-curve-stats">
+
                   <div>
                     <span>Virtual SOL reserves</span>
                     <strong>
-                      {(curve.virtualSolReserves / 1_000_000_000).toFixed(3)} SOL
+                      {(
+                        Number(curve.virtualSolReserves) /
+                        1_000_000_000
+                      ).toFixed(3)} SOL
                     </strong>
                   </div>
 
                   <div>
                     <span>Real SOL reserves</span>
                     <strong>
-                      {(curve.realSolReserves / 1_000_000_000).toFixed(3)} SOL
+                      {(
+                        Number(curve.realSolReserves) /
+                        1_000_000_000
+                      ).toFixed(3)} SOL
                     </strong>
                   </div>
+
+                  <div>
+                    <span>Tokens remaining</span>
+                    <strong>
+                      {(
+                        Number(curve.realTokenReserves) /
+                        1_000_000
+                      ).toLocaleString("en-US", {
+                        maximumFractionDigits: 2,
+                      })}
+                    </strong>
+                  </div>
+
+                  <div>
+                    <span>Total token supply</span>
+                    <strong>
+                      {(
+                        Number(curve.tokenTotalSupply) /
+                        1_000_000
+                      ).toLocaleString("en-US", {
+                        maximumFractionDigits: 0,
+                      })}
+                    </strong>
+                  </div>
+
                 </div>
+
+                {isGraduated && (
+                  <div className="token-graduated-message">
+                    This token's bonding curve is complete.
+                    Check its market pair for post-graduation trading.
+                  </div>
+                )}
+
               </>
             ) : (
               <div className="token-empty-state">
                 Bonding curve information unavailable.
+                This token may not have been launched through
+                the standard Pump.fun bonding-curve program.
               </div>
             )}
 
@@ -555,6 +655,20 @@ export default function TokenPage({ token, mint: suppliedMint, onBack }) {
                   <Copy size={13} />
                 </button>
               </div>
+
+              {curve && (
+                <div className="token-info-row">
+                  <span>Bonding curve</span>
+                  <a
+                    href={`https://solscan.io/account/${curve.curveAddress}`}
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    View account
+                    <ExternalLink size={13} />
+                  </a>
+                </div>
+              )}
 
               {pairAddress && (
                 <div className="token-info-row">
@@ -601,8 +715,12 @@ export default function TokenPage({ token, mint: suppliedMint, onBack }) {
                     </div>
 
                     <div className="token-activity-details">
-                      <strong>{shortenAddress(item.signature)}</strong>
-                      <span>{formatDate(item.blockTime)}</span>
+                      <strong>
+                        {shortenAddress(item.signature)}
+                      </strong>
+                      <span>
+                        {formatDate(item.blockTime)}
+                      </span>
                     </div>
 
                     <ExternalLink size={15} />
