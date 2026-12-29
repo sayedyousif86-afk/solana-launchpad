@@ -1,35 +1,30 @@
-
 import { useCallback, useEffect, useState } from "react";
-import {
-  Connection,
-  PublicKey,
-} from "@solana/web3.js";
+import { Connection, PublicKey } from "@solana/web3.js";
 import {
   ArrowLeft,
   Copy,
   ExternalLink,
   TrendingUp,
+  Users,
   Activity,
   RefreshCw,
   AlertCircle,
-  CheckCircle2,
 } from "lucide-react";
+
 import TradePanel from "./TradePanel";
 import { getTokenMarket } from "../lib/marketData";
 
 const RPC_URL = "https://solana-rpc.publicnode.com";
 
-const PUMP_PROGRAM_ID = new PublicKey(
-  "6EF8rrecthR5Dkzon8Nwu78hRvfCKubJ14M5uBEwF6P"
-);
+const PUMP_PROGRAM_ID =
+  "6EF8rrecthR5Dkzon8Nwu78hRvfCKubJ14M5uBEwF6P";
 
-const GLOBAL_ACCOUNT = new PublicKey(
-  "4wTV1YmiEkRvAtNtsSGPtUrqRYQMe5SKy2uB4Jjaxnjf"
-);
+const GLOBAL_ACCOUNT =
+  "4wTV1YmiEkRvAtNtsSGPtUrqRYQMe5SKy2uB4Jjaxnjf";
 
 const connection = new Connection(RPC_URL, "confirmed");
 
-const CURVE_DISCRIMINATOR = [
+const PUMP_CURVE_DISCRIMINATOR = [
   23, 183, 248, 55, 96, 216, 172, 96,
 ];
 
@@ -39,714 +34,610 @@ function shortenAddress(address) {
 }
 
 function formatUSD(value) {
-  if (
-    value === null ||
-    value === undefined ||
-    !Number.isFinite(Number(value))
-  ) {
-    return "—";
-  }
-
   const number = Number(value);
 
-  if (number > 0 && number < 0.000001) {
+  if (!Number.isFinite(number)) return "—";
+
+  if (number < 0.000001) {
     return `$${number.toExponential(2)}`;
   }
 
-  return `$${number.toLocaleString("en-US", {
+  return number.toLocaleString("en-US", {
+    style: "currency",
+    currency: "USD",
     maximumFractionDigits: number < 1 ? 8 : 2,
-  })}`;
+  });
 }
 
 function formatCompactUSD(value) {
-  if (
-    value === null ||
-    value === undefined ||
-    !Number.isFinite(Number(value))
-  ) {
-    return "—";
-  }
+  const number = Number(value);
+
+  if (!Number.isFinite(number)) return "—";
 
   return new Intl.NumberFormat("en-US", {
     style: "currency",
     currency: "USD",
     notation: "compact",
     maximumFractionDigits: 2,
-  }).format(Number(value));
+  }).format(number);
 }
 
 function formatChange(value) {
-  if (
-    value === null ||
-    value === undefined ||
-    !Number.isFinite(Number(value))
-  ) {
-    return "—";
-  }
-
   const number = Number(value);
+
+  if (!Number.isFinite(number)) return "—";
 
   return `${number > 0 ? "+" : ""}${number.toFixed(2)}%`;
 }
 
-function readU64(data, offset) {
-  if (offset < 0 || offset + 8 > data.length) {
-    throw new Error("The on-chain account data is incomplete.");
-  }
-
-  const view = new DataView(
-    data.buffer,
-    data.byteOffset,
-    data.byteLength
-  );
-
-  return view.getBigUint64(offset, true);
+function readU64(buffer, offset) {
+  return Number(buffer.readBigUInt64LE(offset));
 }
 
 function formatDate(timestamp) {
-  if (!timestamp) return "Time unavailable";
+  if (!timestamp) return "Unknown";
 
   return new Date(timestamp * 1000).toLocaleString();
 }
 
 async function getPumpCurve(mint) {
-  const mintKey = new PublicKey(mint);
+  try {
+    const mintKey = new PublicKey(mint);
+    const programId = new PublicKey(PUMP_PROGRAM_ID);
+    const globalKey = new PublicKey(GLOBAL_ACCOUNT);
 
-  const [curveAddress] = PublicKey.findProgramAddressSync(
-    [
-      new TextEncoder().encode("bonding-curve"),
-      mintKey.toBuffer(),
-    ],
-    PUMP_PROGRAM_ID
-  );
-
-  const [curveAccount, globalAccountInfo] = await Promise.all([
-    connection.getAccountInfo(curveAddress, "confirmed"),
-    connection.getAccountInfo(GLOBAL_ACCOUNT, "confirmed"),
-  ]);
-
-  if (
-    !curveAccount ||
-    !curveAccount.owner.equals(PUMP_PROGRAM_ID)
-  ) {
-    return null;
-  }
-
-  const data = curveAccount.data;
-
-  if (data.length < 49) {
-    throw new Error("The bonding curve account has an invalid layout.");
-  }
-
-  for (let i = 0; i < CURVE_DISCRIMINATOR.length; i++) {
-    if (data[i] !== CURVE_DISCRIMINATOR[i]) {
-      throw new Error("Unrecognized Pump.fun bonding curve account.");
-    }
-  }
-
-  const virtualTokenReserves = readU64(data, 8);
-  const virtualSolReserves = readU64(data, 16);
-  const realTokenReserves = readU64(data, 24);
-  const realSolReserves = readU64(data, 32);
-  const totalSupply = readU64(data, 40);
-  const complete = data[48] === 1;
-
-  let initialRealTokenReserves = 0n;
-
-  if (globalAccountInfo?.data?.length >= 89) {
-    initialRealTokenReserves = readU64(
-      globalAccountInfo.data,
-      81
+    const [curve] = PublicKey.findProgramAddressSync(
+      [
+        Buffer.from("bonding-curve"),
+        mintKey.toBuffer(),
+      ],
+      programId
     );
-  }
 
-  let progress = null;
+    const [curveInfo, globalInfo] = await Promise.all([
+      connection.getAccountInfo(curve),
+      connection.getAccountInfo(globalKey),
+    ]);
 
-  if (initialRealTokenReserves > 0n) {
-    const remaining = Number(realTokenReserves);
-    const initial = Number(initialRealTokenReserves);
+    if (!curveInfo?.data || !globalInfo?.data) {
+      return null;
+    }
+
+    const curveData = curveInfo.data;
 
     if (
-      Number.isFinite(remaining) &&
-      Number.isFinite(initial) &&
-      initial > 0
+      !PUMP_CURVE_DISCRIMINATOR.every(
+        (byte, index) => curveData[index] === byte
+      )
     ) {
-      progress = Math.max(
-        0,
-        Math.min(100, ((initial - remaining) / initial) * 100)
-      );
+      return null;
     }
+
+    const virtualTokenReserves = readU64(curveData, 8);
+    const virtualSolReserves = readU64(curveData, 16);
+    const realTokenReserves = readU64(curveData, 24);
+    const realSolReserves = readU64(curveData, 32);
+    const complete = curveData[48] === 1;
+
+    const tokenTotalSupply = readU64(globalInfo.data, 81);
+
+    const soldTokens =
+      tokenTotalSupply > 0
+        ? tokenTotalSupply - realTokenReserves
+        : 0;
+
+    const progress =
+      tokenTotalSupply > 0
+        ? Math.min(
+            100,
+            Math.max(0, (soldTokens / tokenTotalSupply) * 100)
+          )
+        : 0;
+
+    return {
+      virtualTokenReserves,
+      virtualSolReserves,
+      realTokenReserves,
+      realSolReserves,
+      tokenTotalSupply,
+      progress,
+      complete,
+    };
+  } catch (error) {
+    console.error("Bonding curve error:", error);
+    return null;
   }
-
-  return {
-    address: curveAddress.toBase58(),
-    virtualTokenReserves: virtualTokenReserves.toString(),
-    virtualSolReserves: virtualSolReserves.toString(),
-    realTokenReserves: realTokenReserves.toString(),
-    realSolReserves: realSolReserves.toString(),
-    totalSupply: totalSupply.toString(),
-    realSol: Number(realSolReserves) / 1_000_000_000,
-    progress,
-    complete,
-  };
 }
 
-async function getRecentActivity(address) {
-  const publicKey = new PublicKey(address);
+async function getRecentActivity(mint) {
+  try {
+    const address = new PublicKey(mint);
 
-  const signatures = await connection.getSignaturesForAddress(
-    publicKey,
-    { limit: 8 },
-    "confirmed"
-  );
+    const signatures =
+      await connection.getSignaturesForAddress(address, {
+        limit: 8,
+      });
 
-  return signatures.map((item) => ({
-    signature: item.signature,
-    blockTime: item.blockTime,
-    slot: item.slot,
-    failed: Boolean(item.err),
-    confirmationStatus: item.confirmationStatus,
-  }));
+    return signatures || [];
+  } catch (error) {
+    console.error("Activity error:", error);
+    return [];
+  }
 }
 
-export default function TokenPage({ token, onBack }) {
-  const [copied, setCopied] = useState(false);
-  const [market, setMarket] = useState(token || null);
-  const [refreshing, setRefreshing] = useState(false);
-  const [marketError, setMarketError] = useState("");
-
+export default function TokenPage({ mint, onBack }) {
+  const [market, setMarket] = useState(null);
   const [curve, setCurve] = useState(null);
-  const [curveLoading, setCurveLoading] = useState(false);
-  const [curveError, setCurveError] = useState("");
-
   const [activity, setActivity] = useState([]);
-  const [activityLoading, setActivityLoading] = useState(false);
-  const [activityError, setActivityError] = useState("");
 
-  const mint = token?.mint || token?.address || null;
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [error, setError] = useState("");
 
   const refreshMarket = useCallback(async () => {
     if (!mint) return;
 
-    setRefreshing(true);
-    setMarketError("");
-
     try {
-      const result = await getTokenMarket(mint);
-
-      if (result) {
-        setMarket((previous) => ({
-          ...previous,
-          ...result,
-          mint,
-        }));
-      } else {
-        setMarketError("No active trading market was found.");
-      }
-    } catch (error) {
-      setMarketError(
-        error?.message || "Unable to refresh market information."
-      );
+      const data = await getTokenMarket(mint);
+      setMarket(data);
+      setError("");
+    } catch (err) {
+      console.error("Market refresh error:", err);
+      setError("Unable to load market data.");
     } finally {
-      setRefreshing(false);
+      setLoading(false);
     }
   }, [mint]);
 
   const refreshOnChain = useCallback(async () => {
     if (!mint) return;
 
-    setCurveLoading(true);
-    setActivityLoading(true);
-    setCurveError("");
-    setActivityError("");
-
-    let curveResult = null;
-
     try {
-      curveResult = await getPumpCurve(mint);
-      setCurve(curveResult);
-    } catch (error) {
-      setCurve(null);
-      setCurveError(
-        error?.message || "Unable to read bonding curve data."
-      );
-    } finally {
-      setCurveLoading(false);
+      const [curveData, activityData] = await Promise.all([
+        getPumpCurve(mint),
+        getRecentActivity(mint),
+      ]);
+
+      setCurve(curveData);
+      setActivity(activityData);
+    } catch (err) {
+      console.error("On-chain refresh error:", err);
     }
+  }, [mint]);
 
-    try {
-      const activityAddress =
-        curveResult?.address ||
-        market?.pairAddress ||
-        mint;
+  const handleRefresh = async () => {
+    setRefreshing(true);
 
-      const records = await getRecentActivity(activityAddress);
-      setActivity(records);
-    } catch (error) {
-      setActivity([]);
-      setActivityError(
-        error?.message || "Unable to load on-chain transactions."
-      );
-    } finally {
-      setActivityLoading(false);
-    }
-  }, [mint, market?.pairAddress]);
+    await Promise.all([
+      refreshMarket(),
+      refreshOnChain(),
+    ]);
 
-  useEffect(() => {
-    setMarket(token || null);
-    setCurve(null);
-    setActivity([]);
-    setCurveError("");
-    setActivityError("");
-  }, [token]);
+    setRefreshing(false);
+  };
 
   useEffect(() => {
     if (!mint) return;
+
+    setLoading(true);
 
     refreshMarket();
-
-    const interval = setInterval(refreshMarket, 15000);
-
-    return () => clearInterval(interval);
-  }, [mint, refreshMarket]);
-
-  useEffect(() => {
-    if (!mint) return;
-
     refreshOnChain();
 
-    const interval = setInterval(refreshOnChain, 30000);
-
-    return () => clearInterval(interval);
-  }, [mint, refreshOnChain]);
-
-  if (!token) {
-    return (
-      <div className="token-page-empty">
-        <h2>Token not found</h2>
-        <button onClick={onBack}>Go back</button>
-      </div>
+    const marketInterval = setInterval(
+      refreshMarket,
+      15000
     );
-  }
 
-  async function copyMint() {
-    if (!mint) return;
+    const chainInterval = setInterval(
+      refreshOnChain,
+      30000
+    );
 
-    try {
-      await navigator.clipboard.writeText(mint);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1800);
-    } catch {
-      setCopied(false);
-    }
-  }
+    return () => {
+      clearInterval(marketInterval);
+      clearInterval(chainInterval);
+    };
+  }, [mint, refreshMarket, refreshOnChain]);
 
-  const current = market || token;
-  const priceChange = current.priceChange24h;
-  const isPositive = Number(priceChange) >= 0;
-  const pairAddress = current.pairAddress || null;
+  const token = market?.baseToken || market?.token || {};
+
+  const tokenName =
+    token.name || market?.name || "Unknown Token";
+
+  const tokenSymbol =
+    token.symbol || market?.symbol || "TOKEN";
+
+  const price = market?.priceUsd;
+
+  const priceChange =
+    market?.priceChange?.h24 ??
+    market?.priceChange24h ??
+    market?.change24h;
+
+  const liquidity =
+    market?.liquidity?.usd ??
+    market?.liquidityUsd;
+
+  const volume =
+    market?.volume?.h24 ??
+    market?.volume24h;
+
+  const marketCap =
+    market?.marketCap ??
+    market?.fdv;
+
+  const pairAddress = market?.pairAddress;
 
   const chartUrl = pairAddress
-    ? `https://dexscreener.com/solana/${encodeURIComponent(pairAddress)}?embed=1&theme=dark&trades=0&info=0&chartStyle=1&interval=15`
+    ? `https://dexscreener.com/solana/${pairAddress}?embed=1&theme=dark&trades=0&info=0`
     : null;
 
+  const copyMint = async () => {
+    try {
+      await navigator.clipboard.writeText(mint);
+    } catch (err) {
+      console.error("Copy failed:", err);
+    }
+  };
+
   return (
-    <main className="token-page">
-      <button className="token-back-button" onClick={onBack}>
+    <div className="token-page">
+
+      <button
+        className="token-back-button"
+        onClick={onBack}
+        type="button"
+      >
         <ArrowLeft size={18} />
-        Back to tokens
+        <span>Back to tokens</span>
       </button>
 
-      <div className="token-page-layout">
-        <div className="token-main-column">
+      {error && (
+        <div className="token-error">
+          <AlertCircle size={17} />
+          <span>{error}</span>
+        </div>
+      )}
 
-          <section className="token-overview-card">
-            <div className="token-overview-heading">
-              <div className="token-large-avatar">
-                {current.image ? (
-                  <img
-                    src={current.image}
-                    alt={current.name || "Token"}
-                  />
-                ) : (
-                  <span>
-                    {(current.symbol || current.name || "?")
-                      .slice(0, 2)
-                      .toUpperCase()}
-                  </span>
-                )}
-              </div>
+      {/* TOKEN OVERVIEW */}
 
-              <div className="token-heading-info">
-                <h1>{current.name || "Unknown token"}</h1>
-                <p>${current.symbol || "TOKEN"}</p>
-                <span className="token-header-mint">
-                  {shortenAddress(mint)}
-                </span>
-              </div>
+      <section className="token-overview-card">
 
-              <button
-                className="token-copy-button"
-                onClick={copyMint}
-                disabled={!mint}
-                type="button"
-                aria-label="Copy contract address"
-              >
-                {copied ? (
-                  <CheckCircle2 size={17} />
-                ) : (
-                  <Copy size={17} />
-                )}
-              </button>
-            </div>
+        <div className="token-overview-top">
 
-            <div className="token-price-panel">
-              <div>
-                <span className="token-price-label">
-                  Current price
-                </span>
-                <strong>{formatUSD(current.price)}</strong>
-              </div>
+          <div className="token-identity">
 
-              <span
-                className={`token-price-change ${
-                  isPositive ? "positive" : "negative"
-                }`}
-              >
-                {formatChange(priceChange)}
-                <small>24h</small>
-              </span>
-            </div>
-
-            <div className="token-stat-grid">
-              <div className="token-stat">
-                <span>Market cap</span>
-                <strong>
-                  {formatCompactUSD(current.marketCap)}
-                </strong>
-              </div>
-
-              <div className="token-stat">
-                <span>24h volume</span>
-                <strong>
-                  {formatCompactUSD(current.volume)}
-                </strong>
-              </div>
-
-              <div className="token-stat">
-                <span>Liquidity</span>
-                <strong>
-                  {formatCompactUSD(current.liquidity)}
-                </strong>
-              </div>
-
-              <div className="token-stat">
-                <span>24h buys / sells</span>
-                <strong>
-                  {current.buys24h ?? "—"} / {current.sells24h ?? "—"}
-                </strong>
-              </div>
-            </div>
-
-            <div className="token-market-refresh">
-              <span>
-                {refreshing
-                  ? "Refreshing market data..."
-                  : "Live market data"}
-              </span>
-
-              <button
-                type="button"
-                onClick={refreshMarket}
-                disabled={refreshing}
-                aria-label="Refresh market data"
-              >
-                <RefreshCw
-                  size={16}
-                  className={refreshing ? "spin" : ""}
+            <div className="token-avatar">
+              {market?.info?.imageUrl || market?.image ? (
+                <img
+                  src={
+                    market?.info?.imageUrl ||
+                    market?.image
+                  }
+                  alt={tokenName}
                 />
+              ) : (
+                <span>
+                  {tokenSymbol.slice(0, 1).toUpperCase()}
+                </span>
+              )}
+            </div>
+
+            <div className="token-identity-details">
+              <h1>{tokenName}</h1>
+
+              <span className="token-symbol">
+                ${tokenSymbol}
+              </span>
+
+              <button
+                className="token-mint-copy"
+                onClick={copyMint}
+                type="button"
+              >
+                <span>{shortenAddress(mint)}</span>
+                <Copy size={13} />
               </button>
             </div>
 
-            {marketError && (
-              <p className="token-market-error" role="status">
-                <AlertCircle size={15} />
-                {marketError}
-              </p>
-            )}
-          </section>
+          </div>
 
-          <section className="token-chart-card">
-            <div className="token-section-heading">
+          <div className="token-price-block">
+
+            <span className="token-price-label">
+              Current price
+            </span>
+
+            <strong className="token-live-price">
+              {loading && !market
+                ? "Loading..."
+                : formatUSD(price)}
+            </strong>
+
+            <span
+              className={`token-price-change ${
+                Number(priceChange) >= 0
+                  ? "positive"
+                  : "negative"
+              }`}
+            >
+              <TrendingUp size={14} />
+              {formatChange(priceChange)} (24h)
+            </span>
+
+          </div>
+
+        </div>
+
+        <div className="token-stat-grid">
+
+          <div className="token-stat-card">
+            <span>Market cap</span>
+            <strong>{formatCompactUSD(marketCap)}</strong>
+          </div>
+
+          <div className="token-stat-card">
+            <span>24h volume</span>
+            <strong>{formatCompactUSD(volume)}</strong>
+          </div>
+
+          <div className="token-stat-card">
+            <span>Liquidity</span>
+            <strong>{formatCompactUSD(liquidity)}</strong>
+          </div>
+
+          <div className="token-stat-card">
+            <span>24h change</span>
+            <strong
+              className={
+                Number(priceChange) >= 0
+                  ? "positive"
+                  : "negative"
+              }
+            >
+              {formatChange(priceChange)}
+            </strong>
+          </div>
+
+        </div>
+
+      </section>
+
+      {/* MAIN CONTENT AND TRADE PANEL */}
+
+      <div className="token-page-layout">
+
+        <main className="token-main-column">
+
+          {/* PRICE CHART */}
+
+          <section className="token-section-card token-chart-card">
+
+            <div className="token-section-header">
               <div>
                 <h2>Price chart</h2>
-                <p>Live DexScreener market chart</p>
+                <p>Live market activity</p>
               </div>
-              <TrendingUp size={20} />
+
+              <button
+                className="token-refresh-button"
+                onClick={handleRefresh}
+                disabled={refreshing}
+                type="button"
+              >
+                <RefreshCw
+                  size={15}
+                  className={
+                    refreshing ? "token-spin" : ""
+                  }
+                />
+                <span>Refresh</span>
+              </button>
             </div>
 
             {chartUrl ? (
-              <>
-                <div className="token-chart-embed">
-                  <iframe
-                    key={pairAddress}
-                    title={`${current.symbol || "Token"} live price chart`}
-                    src={chartUrl}
-                    loading="lazy"
-                    allow="clipboard-write"
-                    referrerPolicy="origin"
-                  />
-                </div>
-
-                <a
-                  className="token-external-link"
-                  href={
-                    current.url ||
-                    `https://dexscreener.com/solana/${encodeURIComponent(pairAddress)}`
-                  }
-                  target="_blank"
-                  rel="noreferrer"
-                >
-                  Open full chart on DexScreener
-                  <ExternalLink size={14} />
-                </a>
-              </>
+              <div className="token-chart-embed">
+                <iframe
+                  title={`${tokenName} price chart`}
+                  src={chartUrl}
+                  loading="lazy"
+                  allow="clipboard-write"
+                  referrerPolicy="origin"
+                />
+              </div>
             ) : (
-              <div className="token-chart-placeholder">
-                <Activity size={30} />
-                <p>No active trading pair detected yet.</p>
-                <span>
-                  The live chart will appear when DexScreener identifies a
-                  trading pair for this token.
-                </span>
+              <div className="token-empty-state">
+                {loading
+                  ? "Loading chart..."
+                  : "Chart data is not available yet."}
               </div>
             )}
+
           </section>
 
-          <section className="token-curve-card">
-            <div className="token-section-heading">
+          {/* BONDING CURVE */}
+
+          <section className="token-section-card">
+
+            <div className="token-section-header">
               <div>
                 <h2>Bonding curve</h2>
-                <p>On-chain Pump.fun curve status</p>
+                <p>On-chain launch progress</p>
               </div>
-              <Activity size={20} />
+
+              <span className="token-live-indicator">
+                <span />
+                Live
+              </span>
             </div>
 
-            {curveLoading && !curve && (
-              <p className="token-chain-loading">
-                Reading curve account from Solana...
-              </p>
-            )}
-
-            {curveError && (
-              <p className="token-market-error" role="status">
-                <AlertCircle size={15} />
-                {curveError}
-              </p>
-            )}
-
-            {!curveLoading && !curve && !curveError && (
-              <p className="token-chain-loading">
-                No active Pump.fun bonding curve was found for this token.
-                It may use another launch or liquidity pool.
-              </p>
-            )}
-
-            {curve && (
+            {curve ? (
               <>
-                <div className="token-curve-status">
-                  {curve.complete ? (
-                    <>
-                      <CheckCircle2 size={17} />
-                      Bonding curve completed
-                    </>
-                  ) : (
-                    <>
-                      <Activity size={17} />
-                      Bonding curve active
-                    </>
-                  )}
-                </div>
-
-                <div className="token-curve-progress-heading">
-                  <span>Curve progress</span>
+                <div className="token-curve-progress-header">
+                  <span>Progress</span>
                   <strong>
-                    {curve.progress === null
-                      ? "Unavailable"
+                    {curve.complete
+                      ? "Complete"
                       : `${curve.progress.toFixed(2)}%`}
                   </strong>
                 </div>
 
-                <div
-                  className="token-curve-progress-track"
-                  role="progressbar"
-                  aria-valuemin="0"
-                  aria-valuemax="100"
-                  aria-valuenow={curve.progress ?? 0}
-                >
+                <div className="token-curve-track">
                   <div
-                    className="token-curve-progress-fill"
+                    className="token-curve-fill"
                     style={{
-                      width: `${curve.progress ?? 0}%`,
+                      width: `${curve.progress}%`,
                     }}
                   />
                 </div>
 
                 <div className="token-curve-stats">
                   <div>
-                    <span>Real SOL reserves</span>
-                    <strong>{curve.realSol.toFixed(4)} SOL</strong>
+                    <span>Virtual SOL reserves</span>
+                    <strong>
+                      {(
+                        curve.virtualSolReserves /
+                        1_000_000_000
+                      ).toFixed(3)} SOL
+                    </strong>
                   </div>
 
                   <div>
-                    <span>Real token reserves</span>
+                    <span>Real SOL reserves</span>
                     <strong>
-                      {Number(curve.realTokenReserves).toLocaleString("en-US")}
+                      {(
+                        curve.realSolReserves /
+                        1_000_000_000
+                      ).toFixed(3)} SOL
                     </strong>
                   </div>
                 </div>
-
-                <a
-                  className="token-external-link"
-                  href={`https://solscan.io/account/${curve.address}`}
-                  target="_blank"
-                  rel="noreferrer"
-                >
-                  View curve account on Solscan
-                  <ExternalLink size={14} />
-                </a>
               </>
+            ) : (
+              <div className="token-empty-state">
+                Bonding curve information unavailable.
+              </div>
             )}
+
           </section>
 
-          <section className="token-info-card">
-            <h2>About this token</h2>
+          {/* TOKEN INFORMATION */}
 
-            <p>
-              {current.description ||
-                "No token description has been provided."}
-            </p>
+          <section className="token-section-card">
 
-            <div className="token-info-links">
-              {current.website && (
-                <a href={current.website} target="_blank" rel="noreferrer">
-                  Website <ExternalLink size={14} />
-                </a>
-              )}
-
-              {current.twitter && (
-                <a href={current.twitter} target="_blank" rel="noreferrer">
-                  X <ExternalLink size={14} />
-                </a>
-              )}
-
-              {mint && (
-                <a
-                  href={`https://solscan.io/token/${mint}`}
-                  target="_blank"
-                  rel="noreferrer"
-                >
-                  Solscan <ExternalLink size={14} />
-                </a>
-              )}
-
-              {current.url && (
-                <a href={current.url} target="_blank" rel="noreferrer">
-                  DexScreener <ExternalLink size={14} />
-                </a>
-              )}
-            </div>
-          </section>
-
-          <section className="token-activity-card">
-            <div className="token-section-heading">
+            <div className="token-section-header">
               <div>
-                <h2>Recent transactions</h2>
-                <p>On-chain transaction signatures</p>
+                <h2>Token information</h2>
+                <p>Contract and market details</p>
+              </div>
+            </div>
+
+            <div className="token-info-list">
+
+              <div className="token-info-row">
+                <span>Token name</span>
+                <strong>{tokenName}</strong>
               </div>
 
-              <button
-                type="button"
-                onClick={refreshOnChain}
-                disabled={activityLoading || curveLoading}
-                aria-label="Refresh on-chain activity"
-              >
-                <RefreshCw
-                  size={16}
-                  className={activityLoading ? "spin" : ""}
-                />
-              </button>
-            </div>
+              <div className="token-info-row">
+                <span>Symbol</span>
+                <strong>${tokenSymbol}</strong>
+              </div>
 
-            {activityLoading && activity.length === 0 && (
-              <p className="token-chain-loading">
-                Loading transactions from Solana...
-              </p>
-            )}
+              <div className="token-info-row">
+                <span>Contract address</span>
 
-            {activityError && (
-              <p className="token-market-error" role="status">
-                <AlertCircle size={15} />
-                {activityError}
-              </p>
-            )}
+                <button
+                  className="token-info-address"
+                  onClick={copyMint}
+                  type="button"
+                >
+                  {shortenAddress(mint)}
+                  <Copy size={13} />
+                </button>
+              </div>
 
-            {!activityLoading &&
-              !activityError &&
-              activity.length === 0 && (
-                <p className="token-chain-loading">
-                  No recent transactions were returned by Solana.
-                </p>
+              {pairAddress && (
+                <div className="token-info-row">
+                  <span>Market pair</span>
+
+                  <a
+                    href={`https://dexscreener.com/solana/${pairAddress}`}
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    View pair
+                    <ExternalLink size={13} />
+                  </a>
+                </div>
               )}
 
-            {activity.length > 0 && (
+            </div>
+
+          </section>
+
+          {/* RECENT ACTIVITY */}
+
+          <section className="token-section-card">
+
+            <div className="token-section-header">
+              <div>
+                <h2>Recent activity</h2>
+                <p>Recent on-chain transactions</p>
+              </div>
+
+              <Activity size={18} />
+            </div>
+
+            {activity.length > 0 ? (
               <div className="token-activity-list">
+
                 {activity.map((item) => (
                   <a
-                    className="token-activity-item"
+                    key={item.signature}
+                    className="token-activity-row"
                     href={`https://solscan.io/tx/${item.signature}`}
                     target="_blank"
                     rel="noreferrer"
-                    key={item.signature}
                   >
                     <div className="token-activity-icon">
-                      {item.failed ? (
-                        <AlertCircle size={17} />
-                      ) : (
-                        <Activity size={17} />
-                      )}
+                      <Activity size={15} />
                     </div>
 
                     <div className="token-activity-details">
                       <strong>
                         {shortenAddress(item.signature)}
                       </strong>
-                      <span>{formatDate(item.blockTime)}</span>
+
+                      <span>
+                        {formatDate(item.blockTime)}
+                      </span>
                     </div>
 
-                    <div className="token-activity-status">
-                      <span className={item.failed ? "negative" : "positive"}>
-                        {item.failed ? "Failed" : "Confirmed"}
-                      </span>
-                      <ExternalLink size={13} />
-                    </div>
+                    <ExternalLink size={15} />
                   </a>
                 ))}
+
+              </div>
+            ) : (
+              <div className="token-empty-state">
+                No recent activity available.
               </div>
             )}
 
-            <p className="token-activity-note">
-              These are transaction signatures returned for the detected
-              curve, pool, or token account. Buy/sell amounts are not
-              inferred from signatures.
-            </p>
           </section>
-        </div>
+
+        </main>
+
+        {/* TRADE PANEL */}
 
         <aside className="token-trade-column">
           <TradePanel mint={mint} />
         </aside>
+
       </div>
-    </main>
+
+    </div>
   );
 }
