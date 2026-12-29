@@ -13,7 +13,6 @@ import {
   RefreshCw,
   AlertCircle,
   CheckCircle2,
-  Clock3,
 } from "lucide-react";
 import TradePanel from "./TradePanel";
 import { getTokenMarket } from "../lib/marketData";
@@ -91,6 +90,10 @@ function formatChange(value) {
 }
 
 function readU64(data, offset) {
+  if (offset < 0 || offset + 8 > data.length) {
+    throw new Error("The on-chain account data is incomplete.");
+  }
+
   const view = new DataView(
     data.buffer,
     data.byteOffset,
@@ -117,12 +120,15 @@ async function getPumpCurve(mint) {
     PUMP_PROGRAM_ID
   );
 
-  const [curveAccount, globalAccount] = await Promise.all([
+  const [curveAccount, globalAccountInfo] = await Promise.all([
     connection.getAccountInfo(curveAddress, "confirmed"),
     connection.getAccountInfo(GLOBAL_ACCOUNT, "confirmed"),
   ]);
 
-  if (!curveAccount || !curveAccount.owner.equals(PUMP_PROGRAM_ID)) {
+  if (
+    !curveAccount ||
+    !curveAccount.owner.equals(PUMP_PROGRAM_ID)
+  ) {
     return null;
   }
 
@@ -147,9 +153,9 @@ async function getPumpCurve(mint) {
 
   let initialRealTokenReserves = 0n;
 
-  if (globalAccount && globalAccount.data.length >= 97) {
+  if (globalAccountInfo?.data?.length >= 89) {
     initialRealTokenReserves = readU64(
-      globalAccount.data,
+      globalAccountInfo.data,
       81
     );
   }
@@ -160,10 +166,12 @@ async function getPumpCurve(mint) {
     const remaining = Number(realTokenReserves);
     const initial = Number(initialRealTokenReserves);
 
-    progress = Math.max(
-      0,
-      Math.min(100, ((initial - remaining) / initial) * 100)
-    );
+    if (Number.isFinite(remaining) && Number.isFinite(initial) && initial > 0) {
+      progress = Math.max(
+        0,
+        Math.min(100, ((initial - remaining) / initial) * 100)
+      );
+    }
   }
 
   return {
@@ -248,9 +256,11 @@ export default function TokenPage({ token, onBack }) {
     setCurveError("");
     setActivityError("");
 
+    let curveResult = null;
+
     try {
-      const result = await getPumpCurve(mint);
-      setCurve(result);
+      curveResult = await getPumpCurve(mint);
+      setCurve(curveResult);
     } catch (error) {
       setCurve(null);
       setCurveError(
@@ -261,15 +271,10 @@ export default function TokenPage({ token, onBack }) {
     }
 
     try {
-      let activityAddress = mint;
-
-      const curveResult = await getPumpCurve(mint);
-
-      if (curveResult?.address) {
-        activityAddress = curveResult.address;
-      } else if (market?.pairAddress) {
-        activityAddress = market.pairAddress;
-      }
+      const activityAddress =
+        curveResult?.address ||
+        market?.pairAddress ||
+        mint;
 
       const records = await getRecentActivity(activityAddress);
       setActivity(records);
@@ -287,6 +292,8 @@ export default function TokenPage({ token, onBack }) {
     setMarket(token || null);
     setCurve(null);
     setActivity([]);
+    setCurveError("");
+    setActivityError("");
   }, [token]);
 
   useEffect(() => {
@@ -333,6 +340,11 @@ export default function TokenPage({ token, onBack }) {
   const current = market || token;
   const priceChange = current.priceChange24h;
   const isPositive = Number(priceChange) >= 0;
+  const pairAddress = current.pairAddress || null;
+
+  const chartUrl = pairAddress
+    ? `https://dexscreener.com/solana/${encodeURIComponent(pairAddress)}?embed=1&theme=dark&trades=0&info=0&chartStyle=1&interval=15`
+    : null;
 
   return (
     <main className="token-page">
@@ -437,29 +449,46 @@ export default function TokenPage({ token, onBack }) {
             <div className="token-section-heading">
               <div>
                 <h2>Price chart</h2>
-                <p>Live market information</p>
+                <p>Live DexScreener market chart</p>
               </div>
               <TrendingUp size={20} />
             </div>
 
-            <div className="token-chart-placeholder">
-              <Activity size={30} />
-              <p>Live price statistics refresh automatically.</p>
-              <span>
-                Historical chart data is provided by the external market chart.
-              </span>
-            </div>
+            {chartUrl ? (
+              <>
+                <div className="token-chart-embed">
+                  <iframe
+                    key={pairAddress}
+                    title={`${current.symbol || "Token"} live price chart`}
+                    src={chartUrl}
+                    loading="lazy"
+                    allow="clipboard-write"
+                    referrerPolicy="origin"
+                  />
+                </div>
 
-            {current.url && (
-              <a
-                className="token-external-link"
-                href={current.url}
-                target="_blank"
-                rel="noreferrer"
-              >
-                Open live chart on DexScreener
-                <ExternalLink size={14} />
-              </a>
+                <a
+                  className="token-external-link"
+                  href={
+                    current.url ||
+                    `https://dexscreener.com/solana/${encodeURIComponent(pairAddress)}`
+                  }
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  Open full chart on DexScreener
+                  <ExternalLink size={14} />
+                </a>
+              </>
+            ) : (
+              <div className="token-chart-placeholder">
+                <Activity size={30} />
+                <p>No active trading pair detected yet.</p>
+                <span>
+                  The live chart will appear when DexScreener identifies a
+                  trading pair for this token.
+                </span>
+              </div>
             )}
           </section>
 
@@ -602,13 +631,13 @@ export default function TokenPage({ token, onBack }) {
             <div className="token-section-heading">
               <div>
                 <h2>Recent transactions</h2>
-                <p>Live on-chain transaction signatures</p>
+                <p>On-chain transaction signatures</p>
               </div>
 
               <button
                 type="button"
                 onClick={refreshOnChain}
-                disabled={activityLoading}
+                disabled={activityLoading || curveLoading}
                 aria-label="Refresh on-chain activity"
               >
                 <RefreshCw
@@ -661,17 +690,13 @@ export default function TokenPage({ token, onBack }) {
                       <strong>
                         {shortenAddress(item.signature)}
                       </strong>
-                      <span>
-                        {formatDate(item.blockTime)}
-                      </span>
+                      <span>{formatDate(item.blockTime)}</span>
                     </div>
 
                     <div className="token-activity-status">
-                      {item.failed ? (
-                        <span className="negative">Failed</span>
-                      ) : (
-                        <span className="positive">Confirmed</span>
-                      )}
+                      <span className={item.failed ? "negative" : "positive"}>
+                        {item.failed ? "Failed" : "Confirmed"}
+                      </span>
                       <ExternalLink size={13} />
                     </div>
                   </a>
@@ -680,8 +705,9 @@ export default function TokenPage({ token, onBack }) {
             )}
 
             <p className="token-activity-note">
-              These are real transaction records for the token or its
-              detected pool account. Buy/sell amounts are not inferred.
+              These are transaction signatures returned for the detected
+              curve, pool, or token account. Buy/sell amounts are not
+              inferred from signatures.
             </p>
           </section>
         </div>
