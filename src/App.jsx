@@ -514,6 +514,11 @@ function CreateToken() {
       return;
     }
 
+    if (!/^[A-Z0-9]{1,10}$/.test(symbol.trim().toUpperCase())) {
+      setMessage("Symbol must contain 1–10 letters or numbers.");
+      return;
+    }
+
     if (!image) {
       setMessage("Choose a token image.");
       return;
@@ -565,12 +570,16 @@ function CreateToken() {
 
       setUploadedData(uploadResult);
 
-      // Generate a new mint keypair.
+      // Generate a new mint keypair locally.
       setMessage("Generating token mint and preparing launch transaction...");
 
       mintKeypair = Keypair.generate();
 
-      // Build the token creation transaction.
+      // PumpPortal Local API create flow requires the base58-encoded
+      // 64-byte mint keypair secret. It is sent only for transaction
+      // construction. The keypair is retained locally for signing.
+      const mintSecret = bs58.encode(mintKeypair.secretKey);
+
       const buildResponse = await fetch(
         `${API_BASE_URL}/api/token/build`,
         {
@@ -580,11 +589,11 @@ function CreateToken() {
           },
           body: JSON.stringify({
             publicKey: publicKey.toBase58(),
-            mint: bs58.encode(mintKeypair.secretKey),
+            mint: mintSecret,
             name: name.trim(),
             symbol: symbol.trim().toUpperCase(),
             uri: uploadResult.uri,
-            amount: 0,
+            amount: 0.001,
             denominatedInSol: "true",
             slippage: 10,
             priorityFee: 0.0005,
@@ -605,7 +614,7 @@ function CreateToken() {
         throw new Error("The Worker did not return a transaction.");
       }
 
-      // Deserialize the transaction.
+      // Deserialize the returned versioned transaction.
       const binaryTransaction = Uint8Array.from(
         atob(buildResult.transaction),
         (character) => character.charCodeAt(0)
@@ -615,7 +624,7 @@ function CreateToken() {
         binaryTransaction
       );
 
-      // Verify expected signers before signing.
+      // Verify the expected mint and creator wallet signers.
       const requiredSignerCount =
         transaction.message.header.numRequiredSignatures;
 
@@ -639,10 +648,10 @@ function CreateToken() {
         );
       }
 
-      // Sign with the token mint keypair.
+      // Sign with the newly generated token mint keypair.
       transaction.sign([mintKeypair]);
 
-      // Ask Phantom to sign and send.
+      // Phantom signs and submits using the connected creator wallet.
       setMessage("Waiting for Phantom wallet approval...");
 
       const signature = await sendTransaction(
@@ -653,17 +662,29 @@ function CreateToken() {
         }
       );
 
-      setMessage("Transaction submitted. Waiting for Solana confirmation...");
+      setMessage(
+        "Transaction submitted. Waiting for Solana confirmation..."
+      );
 
-      // Confirm transaction.
+      // Confirm the submitted transaction.
+      const latestBlockhash = await connection.getLatestBlockhash(
+        "confirmed"
+      );
+
       const confirmation = await connection.confirmTransaction(
-        signature,
+        {
+          signature,
+          blockhash: latestBlockhash.blockhash,
+          lastValidBlockHeight: latestBlockhash.lastValidBlockHeight,
+        },
         "confirmed"
       );
 
       if (confirmation.value.err) {
         throw new Error(
-          "The Solana transaction failed. Check the transaction on Solscan."
+          `Solana transaction failed: ${JSON.stringify(
+            confirmation.value.err
+          )}. Check the transaction on Solscan.`
         );
       }
 
@@ -677,13 +698,17 @@ function CreateToken() {
       });
 
       setMessage("Token successfully created on Solana mainnet!");
-
     } catch (error) {
       setMessage(
         error?.message || "Token launch failed. Please try again."
       );
     } finally {
-      mintKeypair = null;
+      // Clear the local secret key bytes when the operation ends.
+      if (mintKeypair) {
+        mintKeypair.secretKey.fill(0);
+        mintKeypair = null;
+      }
+
       setLaunching(false);
     }
   }
@@ -851,9 +876,9 @@ function CreateToken() {
           )}
 
           <p className="form-note">
-            Launching requires SOL for network fees and applicable
-            launch transaction costs. Review the transaction in Phantom
-            before approving it.
+            This configuration includes an initial buy of 0.001 SOL.
+            Network fees and applicable transaction costs are additional.
+            Review the transaction in Phantom before approving it.
           </p>
 
           {uploadedData && (
