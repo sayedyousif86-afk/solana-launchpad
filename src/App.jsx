@@ -34,6 +34,9 @@ const NAV_ITEMS = [
   { id: "portfolio", label: "Portfolio", icon: Wallet },
 ];
 
+const API_BASE_URL =
+  "https://solana-launchpad.sayedyousif86.workers.dev";
+
 function shortenAddress(address) {
   if (!address) return "Not available";
   return `${address.slice(0, 6)}...${address.slice(-6)}`;
@@ -209,7 +212,6 @@ function normalizeToken(token, status = "Market data") {
   };
 }
 
-// Only include tokens with an actual image URL.
 function hasTokenImage(token) {
   return (
     typeof token?.image === "string" &&
@@ -451,31 +453,42 @@ function CreateToken({ walletConnected }) {
   const [telegram, setTelegram] = useState("");
   const [image, setImage] = useState(null);
   const [message, setMessage] = useState("");
+  const [uploading, setUploading] = useState(false);
+  const [uploadedData, setUploadedData] = useState(null);
 
   function handleImage(event) {
     const file = event.target.files?.[0];
     if (!file) return;
 
-    const allowedTypes = ["image/png", "image/jpeg", "image/webp"];
+    const allowedTypes = [
+      "image/png",
+      "image/jpeg",
+      "image/webp",
+    ];
 
     if (!allowedTypes.includes(file.type)) {
       setMessage("Only PNG, JPG and WEBP images are supported.");
       setImage(null);
+      setUploadedData(null);
       return;
     }
 
     if (file.size > 5 * 1024 * 1024) {
       setMessage("The image must be smaller than 5 MB.");
       setImage(null);
+      setUploadedData(null);
       return;
     }
 
     setImage(file);
+    setUploadedData(null);
     setMessage("");
   }
 
-  function handleSubmit(event) {
+  async function handleSubmit(event) {
     event.preventDefault();
+
+    if (uploading) return;
 
     if (!walletConnected) {
       setMessage("Connect your Solana wallet first.");
@@ -492,9 +505,51 @@ function CreateToken({ walletConnected }) {
       return;
     }
 
-    setMessage(
-      "Token creation is not available yet. Permanent image and metadata hosting must be configured before a launch transaction can be built. Your wallet has not been charged."
-    );
+    if (description.trim().length > 500) {
+      setMessage("Description cannot exceed 500 characters.");
+      return;
+    }
+
+    setUploading(true);
+    setMessage("");
+    setUploadedData(null);
+
+    try {
+      const formData = new FormData();
+
+      formData.append("name", name.trim());
+      formData.append("symbol", symbol.trim().toUpperCase());
+      formData.append("description", description.trim());
+      formData.append("website", website.trim());
+      formData.append("twitter", twitter.trim());
+      formData.append("telegram", telegram.trim());
+      formData.append("image", image);
+
+      const response = await fetch(
+        `${API_BASE_URL}/api/token/metadata`,
+        {
+          method: "POST",
+          body: formData,
+        }
+      );
+
+      const result = await response.json();
+
+      if (!response.ok || !result.success) {
+        throw new Error(
+          result.error || "Token image upload failed."
+        );
+      }
+
+      setUploadedData(result);
+      setMessage("Image and metadata successfully saved to R2.");
+    } catch (error) {
+      setMessage(
+        error.message || "Upload failed. Please try again."
+      );
+    } finally {
+      setUploading(false);
+    }
   }
 
   return (
@@ -503,17 +558,16 @@ function CreateToken({ walletConnected }) {
         <SectionTitle
           eyebrow="Launch a project"
           title="Create a token"
-          description="Prepare your token information before launching it on Solana."
+          description="Prepare your token information and upload its image and metadata."
         />
 
         <div className="storage-warning">
-          <AlertCircle size={19} />
+          <ShieldCheck size={19} />
           <div>
-            <strong>Token hosting is not configured</strong>
+            <strong>Token hosting configured</strong>
             <p>
-              Your image and token metadata cannot currently be stored
-              permanently. Token launch is temporarily unavailable.
-              No transaction will be submitted.
+              Token images and metadata are stored using your private
+              Cloudflare R2 bucket and served through HTTPS.
             </p>
           </div>
         </div>
@@ -523,7 +577,10 @@ function CreateToken({ walletConnected }) {
             Token name
             <input
               value={name}
-              onChange={(event) => setName(event.target.value)}
+              onChange={(event) => {
+                setName(event.target.value);
+                setUploadedData(null);
+              }}
               placeholder="Example: Moon Mission"
               maxLength={32}
               required
@@ -534,13 +591,14 @@ function CreateToken({ walletConnected }) {
             Token symbol
             <input
               value={symbol}
-              onChange={(event) =>
+              onChange={(event) => {
                 setSymbol(
                   event.target.value
                     .toUpperCase()
                     .replace(/[^A-Z0-9]/g, "")
-                )
-              }
+                );
+                setUploadedData(null);
+              }}
               placeholder="MOON"
               maxLength={10}
               required
@@ -551,7 +609,10 @@ function CreateToken({ walletConnected }) {
             Description
             <textarea
               value={description}
-              onChange={(event) => setDescription(event.target.value)}
+              onChange={(event) => {
+                setDescription(event.target.value);
+                setUploadedData(null);
+              }}
               placeholder="Describe your project..."
               rows={4}
               maxLength={500}
@@ -580,7 +641,10 @@ function CreateToken({ walletConnected }) {
             Website
             <input
               value={website}
-              onChange={(event) => setWebsite(event.target.value)}
+              onChange={(event) => {
+                setWebsite(event.target.value);
+                setUploadedData(null);
+              }}
               placeholder="https://yourwebsite.com"
             />
           </label>
@@ -589,7 +653,10 @@ function CreateToken({ walletConnected }) {
             X / Twitter
             <input
               value={twitter}
-              onChange={(event) => setTwitter(event.target.value)}
+              onChange={(event) => {
+                setTwitter(event.target.value);
+                setUploadedData(null);
+              }}
               placeholder="https://x.com/yourproject"
             />
           </label>
@@ -598,26 +665,71 @@ function CreateToken({ walletConnected }) {
             Telegram
             <input
               value={telegram}
-              onChange={(event) => setTelegram(event.target.value)}
+              onChange={(event) => {
+                setTelegram(event.target.value);
+                setUploadedData(null);
+              }}
               placeholder="https://t.me/yourproject"
             />
           </label>
 
           {message && (
             <div className="create-message" role="status">
-              <AlertCircle size={17} />
+              {uploadedData ? (
+                <ShieldCheck size={17} />
+              ) : (
+                <AlertCircle size={17} />
+              )}
               <span>{message}</span>
             </div>
           )}
 
-          <button className="primary-button full-button" type="submit">
-            <Rocket size={17} />
-            Check launch readiness
+          <button
+            className="primary-button full-button"
+            type="submit"
+            disabled={uploading}
+          >
+            {uploading ? (
+              <>
+                <LoaderCircle size={17} className="loading-icon" />
+                Uploading to R2...
+              </>
+            ) : (
+              <>
+                <ImagePlus size={17} />
+                Upload image and metadata
+              </>
+            )}
           </button>
 
+          {uploadedData && (
+            <div className="storage-warning">
+              <ShieldCheck size={19} />
+              <div>
+                <strong>Upload successful</strong>
+                <p>Image URL:</p>
+                <a
+                  href={uploadedData.imageUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  Open token image
+                </a>
+                <p>Metadata URL:</p>
+                <a
+                  href={uploadedData.uri}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  Open token metadata
+                </a>
+              </div>
+            </div>
+          )}
+
           <p className="form-note">
-            This form currently prepares information only. It does not
-            upload files, create a token or request a wallet transaction.
+            This step uploads your image and metadata only.
+            It does not create a token or request a wallet transaction.
           </p>
         </form>
       </div>
@@ -630,8 +742,8 @@ function CreateToken({ walletConnected }) {
         <h2>Your project starts here.</h2>
 
         <p>
-          Prepare your token identity, project description and community
-          links before launching.
+          Prepare your token identity, project description and
+          community links before launching.
         </p>
 
         <div className="launch-step">
@@ -646,7 +758,7 @@ function CreateToken({ walletConnected }) {
           <span>02</span>
           <div>
             <strong>Project identity</strong>
-            <p>Image and social links.</p>
+            <p>Image and social links stored in R2.</p>
           </div>
         </div>
 
@@ -654,7 +766,7 @@ function CreateToken({ walletConnected }) {
           <span>03</span>
           <div>
             <strong>Wallet approval</strong>
-            <p>Review and sign the launch transaction when available.</p>
+            <p>Token launch transaction comes next.</p>
           </div>
         </div>
       </div>
@@ -924,7 +1036,9 @@ export default function App() {
             )}
 
             <h3>
-              {isSearching ? "No matching tokens with images" : "No tokens with images available"}
+              {isSearching
+                ? "No matching tokens with images"
+                : "No tokens with images available"}
             </h3>
 
             <p>
