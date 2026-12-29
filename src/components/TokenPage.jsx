@@ -150,7 +150,7 @@ async function getPumpCurve(mint) {
   if (globalAccount && globalAccount.data.length >= 97) {
     initialRealTokenReserves = readU64(
       globalAccount.data,
-      89
+      81
     );
   }
 
