@@ -209,6 +209,14 @@ function normalizeToken(token, status = "Market data") {
   };
 }
 
+// Only include tokens with an actual image URL.
+function hasTokenImage(token) {
+  return (
+    typeof token?.image === "string" &&
+    token.image.trim().length > 0
+  );
+}
+
 function Logo() {
   return (
     <div className="brand">
@@ -230,7 +238,6 @@ function SectionTitle({ eyebrow, title, description }) {
 
 function TokenAvatar({ token, size = 48 }) {
   const [imageFailed, setImageFailed] = useState(false);
-
   const image = token?.image;
 
   useEffect(() => {
@@ -695,7 +702,7 @@ export default function App() {
     () =>
       (topBoosted || [])
         .map((token) => normalizeToken(token, "Top boosted"))
-        .filter((token) => token?.address),
+        .filter((token) => token?.address && hasTokenImage(token)),
     [topBoosted]
   );
 
@@ -703,7 +710,7 @@ export default function App() {
     () =>
       (latestBoosted || [])
         .map((token) => normalizeToken(token, "Latest boosted"))
-        .filter((token) => token?.address),
+        .filter((token) => token?.address && hasTokenImage(token)),
     [latestBoosted]
   );
 
@@ -719,7 +726,7 @@ export default function App() {
     () =>
       (searchResults || [])
         .map((token) => normalizeToken(token, "Search result"))
-        .filter((token) => token?.address),
+        .filter((token) => token?.address && hasTokenImage(token)),
     [searchResults]
   );
 
@@ -868,7 +875,7 @@ export default function App() {
 
         {!isSearching && (
           <div className="market-toolbar">
-            <span>{displayTokens.length} results</span>
+            <span>{displayTokens.length} results with images</span>
 
             <button
               className="secondary-button"
@@ -901,7 +908,7 @@ export default function App() {
             <div className="all-tokens-heading">
               <div>
                 <h2>All tokens</h2>
-                <p>Market data from available discovery feeds</p>
+                <p>Tokens with available logos and market data</p>
               </div>
               <span>{displayTokens.length} results</span>
             </div>
@@ -917,13 +924,13 @@ export default function App() {
             )}
 
             <h3>
-              {isSearching ? "No matching tokens" : "No tokens available"}
+              {isSearching ? "No matching tokens with images" : "No tokens with images available"}
             </h3>
 
             <p>
               {isSearching
                 ? "Try another token name, symbol or mint address."
-                : "There are no results in this feed right now."}
+                : "Tokens without available logo images are hidden from this list."}
             </p>
           </div>
         )}
