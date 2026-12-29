@@ -1,7 +1,13 @@
 
 import React, { useEffect, useMemo, useState } from "react";
-import { useWallet } from "@solana/wallet-adapter-react";
+import {
+  useWallet,
+  useConnection,
+} from "@solana/wallet-adapter-react";
 import { WalletMultiButton } from "@solana/wallet-adapter-react-ui";
+import { Keypair, VersionedTransaction } from "@solana/web3.js";
+import bs58 from "bs58";
+
 import {
   Search,
   Plus,
@@ -444,7 +450,10 @@ function ErrorState({ message, onRetry }) {
   );
 }
 
-function CreateToken({ walletConnected }) {
+function CreateToken() {
+  const { publicKey, connected, sendTransaction } = useWallet();
+  const { connection } = useConnection();
+
   const [name, setName] = useState("");
   const [symbol, setSymbol] = useState("");
   const [description, setDescription] = useState("");
@@ -452,9 +461,11 @@ function CreateToken({ walletConnected }) {
   const [twitter, setTwitter] = useState("");
   const [telegram, setTelegram] = useState("");
   const [image, setImage] = useState(null);
+
   const [message, setMessage] = useState("");
-  const [uploading, setUploading] = useState(false);
+  const [launching, setLaunching] = useState(false);
   const [uploadedData, setUploadedData] = useState(null);
+  const [launchResult, setLaunchResult] = useState(null);
 
   function handleImage(event) {
     const file = event.target.files?.[0];
@@ -470,6 +481,7 @@ function CreateToken({ walletConnected }) {
       setMessage("Only PNG, JPG and WEBP images are supported.");
       setImage(null);
       setUploadedData(null);
+      setLaunchResult(null);
       return;
     }
 
@@ -477,21 +489,23 @@ function CreateToken({ walletConnected }) {
       setMessage("The image must be smaller than 5 MB.");
       setImage(null);
       setUploadedData(null);
+      setLaunchResult(null);
       return;
     }
 
     setImage(file);
     setUploadedData(null);
+    setLaunchResult(null);
     setMessage("");
   }
 
   async function handleSubmit(event) {
     event.preventDefault();
 
-    if (uploading) return;
+    if (launching) return;
 
-    if (!walletConnected) {
-      setMessage("Connect your Solana wallet first.");
+    if (!connected || !publicKey) {
+      setMessage("Connect your Phantom wallet first.");
       return;
     }
 
@@ -510,11 +524,15 @@ function CreateToken({ walletConnected }) {
       return;
     }
 
-    setUploading(true);
-    setMessage("");
+    setLaunching(true);
+    setMessage("Preparing token image and metadata...");
     setUploadedData(null);
+    setLaunchResult(null);
+
+    let mintKeypair = null;
 
     try {
+      // Upload image and metadata to R2.
       const formData = new FormData();
 
       formData.append("name", name.trim());
@@ -525,7 +543,7 @@ function CreateToken({ walletConnected }) {
       formData.append("telegram", telegram.trim());
       formData.append("image", image);
 
-      const response = await fetch(
+      const uploadResponse = await fetch(
         `${API_BASE_URL}/api/token/metadata`,
         {
           method: "POST",
@@ -533,22 +551,140 @@ function CreateToken({ walletConnected }) {
         }
       );
 
-      const result = await response.json();
+      const uploadResult = await uploadResponse.json();
 
-      if (!response.ok || !result.success) {
+      if (!uploadResponse.ok || !uploadResult.success) {
         throw new Error(
-          result.error || "Token image upload failed."
+          uploadResult.error || "Token metadata upload failed."
         );
       }
 
-      setUploadedData(result);
-      setMessage("Image and metadata successfully saved to R2.");
+      if (!uploadResult.uri) {
+        throw new Error("The metadata upload did not return a URI.");
+      }
+
+      setUploadedData(uploadResult);
+
+      // Generate a new mint keypair.
+      setMessage("Generating token mint and preparing launch transaction...");
+
+      mintKeypair = Keypair.generate();
+
+      // Build the token creation transaction.
+      const buildResponse = await fetch(
+        `${API_BASE_URL}/api/token/build`,
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            publicKey: publicKey.toBase58(),
+            mint: bs58.encode(mintKeypair.secretKey),
+            name: name.trim(),
+            symbol: symbol.trim().toUpperCase(),
+            uri: uploadResult.uri,
+            amount: 0,
+            denominatedInSol: "true",
+            slippage: 10,
+            priorityFee: 0.0005,
+            pool: "pump",
+          }),
+        }
+      );
+
+      const buildResult = await buildResponse.json();
+
+      if (!buildResponse.ok || !buildResult.success) {
+        throw new Error(
+          buildResult.error || "Could not build the token launch transaction."
+        );
+      }
+
+      if (!buildResult.transaction) {
+        throw new Error("The Worker did not return a transaction.");
+      }
+
+      // Deserialize the transaction.
+      const binaryTransaction = Uint8Array.from(
+        atob(buildResult.transaction),
+        (character) => character.charCodeAt(0)
+      );
+
+      const transaction = VersionedTransaction.deserialize(
+        binaryTransaction
+      );
+
+      // Verify expected signers before signing.
+      const requiredSignerCount =
+        transaction.message.header.numRequiredSignatures;
+
+      const requiredSigners =
+        transaction.message.staticAccountKeys.slice(
+          0,
+          requiredSignerCount
+        );
+
+      const mintIsRequired = requiredSigners.some(
+        (key) => key.equals(mintKeypair.publicKey)
+      );
+
+      const walletIsRequired = requiredSigners.some(
+        (key) => key.equals(publicKey)
+      );
+
+      if (!mintIsRequired || !walletIsRequired) {
+        throw new Error(
+          "Transaction signer verification failed. Transaction was not sent."
+        );
+      }
+
+      // Sign with the token mint keypair.
+      transaction.sign([mintKeypair]);
+
+      // Ask Phantom to sign and send.
+      setMessage("Waiting for Phantom wallet approval...");
+
+      const signature = await sendTransaction(
+        transaction,
+        connection,
+        {
+          preflightCommitment: "confirmed",
+        }
+      );
+
+      setMessage("Transaction submitted. Waiting for Solana confirmation...");
+
+      // Confirm transaction.
+      const confirmation = await connection.confirmTransaction(
+        signature,
+        "confirmed"
+      );
+
+      if (confirmation.value.err) {
+        throw new Error(
+          "The Solana transaction failed. Check the transaction on Solscan."
+        );
+      }
+
+      const mintAddress = mintKeypair.publicKey.toBase58();
+
+      setLaunchResult({
+        mint: mintAddress,
+        signature,
+        solscan: `https://solscan.io/token/${mintAddress}`,
+        transactionUrl: `https://solscan.io/tx/${signature}`,
+      });
+
+      setMessage("Token successfully created on Solana mainnet!");
+
     } catch (error) {
       setMessage(
-        error.message || "Upload failed. Please try again."
+        error?.message || "Token launch failed. Please try again."
       );
     } finally {
-      setUploading(false);
+      mintKeypair = null;
+      setLaunching(false);
     }
   }
 
@@ -558,7 +694,7 @@ function CreateToken({ walletConnected }) {
         <SectionTitle
           eyebrow="Launch a project"
           title="Create a token"
-          description="Prepare your token information and upload its image and metadata."
+          description="Upload your token identity and launch it on Solana."
         />
 
         <div className="storage-warning">
@@ -580,6 +716,7 @@ function CreateToken({ walletConnected }) {
               onChange={(event) => {
                 setName(event.target.value);
                 setUploadedData(null);
+                setLaunchResult(null);
               }}
               placeholder="Example: Moon Mission"
               maxLength={32}
@@ -598,6 +735,7 @@ function CreateToken({ walletConnected }) {
                     .replace(/[^A-Z0-9]/g, "")
                 );
                 setUploadedData(null);
+                setLaunchResult(null);
               }}
               placeholder="MOON"
               maxLength={10}
@@ -612,6 +750,7 @@ function CreateToken({ walletConnected }) {
               onChange={(event) => {
                 setDescription(event.target.value);
                 setUploadedData(null);
+                setLaunchResult(null);
               }}
               placeholder="Describe your project..."
               rows={4}
@@ -644,6 +783,7 @@ function CreateToken({ walletConnected }) {
               onChange={(event) => {
                 setWebsite(event.target.value);
                 setUploadedData(null);
+                setLaunchResult(null);
               }}
               placeholder="https://yourwebsite.com"
             />
@@ -656,6 +796,7 @@ function CreateToken({ walletConnected }) {
               onChange={(event) => {
                 setTwitter(event.target.value);
                 setUploadedData(null);
+                setLaunchResult(null);
               }}
               placeholder="https://x.com/yourproject"
             />
@@ -668,6 +809,7 @@ function CreateToken({ walletConnected }) {
               onChange={(event) => {
                 setTelegram(event.target.value);
                 setUploadedData(null);
+                setLaunchResult(null);
               }}
               placeholder="https://t.me/yourproject"
             />
@@ -675,7 +817,7 @@ function CreateToken({ walletConnected }) {
 
           {message && (
             <div className="create-message" role="status">
-              {uploadedData ? (
+              {launchResult ? (
                 <ShieldCheck size={17} />
               ) : (
                 <AlertCircle size={17} />
@@ -687,50 +829,88 @@ function CreateToken({ walletConnected }) {
           <button
             className="primary-button full-button"
             type="submit"
-            disabled={uploading}
+            disabled={launching || !connected}
           >
-            {uploading ? (
+            {launching ? (
               <>
                 <LoaderCircle size={17} className="loading-icon" />
-                Uploading to R2...
+                Launching token...
               </>
             ) : (
               <>
-                <ImagePlus size={17} />
-                Upload image and metadata
+                <Rocket size={17} />
+                Create token on Solana
               </>
             )}
           </button>
+
+          {!connected && (
+            <p className="form-note">
+              Connect your Phantom wallet before launching.
+            </p>
+          )}
+
+          <p className="form-note">
+            Launching requires SOL for network fees and applicable
+            launch transaction costs. Review the transaction in Phantom
+            before approving it.
+          </p>
 
           {uploadedData && (
             <div className="storage-warning">
               <ShieldCheck size={19} />
               <div>
-                <strong>Upload successful</strong>
-                <p>Image URL:</p>
-                <a
-                  href={uploadedData.imageUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                >
-                  Open token image
-                </a>
-                <p>Metadata URL:</p>
-                <a
-                  href={uploadedData.uri}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                >
-                  Open token metadata
-                </a>
+                <strong>Metadata uploaded to R2</strong>
+                <p>
+                  <a
+                    href={uploadedData.imageUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    Open token image
+                  </a>
+                </p>
+                <p>
+                  <a
+                    href={uploadedData.uri}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    Open token metadata
+                  </a>
+                </p>
               </div>
             </div>
           )}
 
-          <p className="form-note">
-            This step uploads your image and metadata only.
-            It does not create a token or request a wallet transaction.
-          </p>
+          {launchResult && (
+            <div className="storage-warning">
+              <ShieldCheck size={19} />
+              <div>
+                <strong>Token created successfully</strong>
+                <p>Token address:</p>
+                <code>{launchResult.mint}</code>
+                <p>
+                  <a
+                    href={launchResult.solscan}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    View token on Solscan
+                  </a>
+                </p>
+                <p>
+                  <a
+                    href={launchResult.transactionUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    View launch transaction
+                  </a>
+                </p>
+              </div>
+            </div>
+          )}
         </form>
       </div>
 
@@ -742,8 +922,8 @@ function CreateToken({ walletConnected }) {
         <h2>Your project starts here.</h2>
 
         <p>
-          Prepare your token identity, project description and
-          community links before launching.
+          Prepare your token identity, upload its metadata and
+          approve the launch transaction through Phantom.
         </p>
 
         <div className="launch-step">
@@ -765,8 +945,8 @@ function CreateToken({ walletConnected }) {
         <div className="launch-step">
           <span>03</span>
           <div>
-            <strong>Wallet approval</strong>
-            <p>Token launch transaction comes next.</p>
+            <strong>Launch on Solana</strong>
+            <p>Mint keypair and Phantom transaction approval.</p>
           </div>
         </div>
       </div>
@@ -873,7 +1053,7 @@ export default function App() {
     }
 
     if (activePage === "create") {
-      return <CreateToken walletConnected={connected} />;
+      return <CreateToken />;
     }
 
     if (activePage === "portfolio") {
