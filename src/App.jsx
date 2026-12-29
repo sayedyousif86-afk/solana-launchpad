@@ -1,4 +1,3 @@
-
 import React, { useEffect, useMemo, useState } from "react";
 import {
   useWallet,
@@ -10,7 +9,7 @@ import { Keypair, VersionedTransaction } from "@solana/web3.js";
 import {
   Search, Plus, TrendingUp, Clock3, Flame, Menu, X,
   ArrowUpRight, ArrowDownRight, Rocket, Wallet, ImagePlus,
-  ShieldCheck, Activity, RefreshCw, AlertCircle,
+  ShieldCheck, RefreshCw, AlertCircle,
   LoaderCircle, BarChart3,
 } from "lucide-react";
 
@@ -248,8 +247,8 @@ function hasTokenImage(token) {
 function Logo() {
   return (
     <div className="brand">
-      <div className="brand-mark">S</div>
-      <span>Solana Launchpad</span>
+      <div className="brand-mark">P</div>
+      <span>PumpingHub</span>
     </div>
   );
 }
@@ -1307,11 +1306,7 @@ export default function App() {
               description:
                 "Pump.fun tokens with verified bonding curves approaching completion or already graduated.",
             }
-          : {
-              eyebrow: "Discover projects",
-              title: "Trending tokens",
-              description: "Explore the tokens currently appearing in the top boosted feed.",
-            };
+          : null;
 
     const displayTokens = isSearching
       ? searchedTokens
@@ -1325,7 +1320,7 @@ export default function App() {
 
     return (
       <div className="page-content">
-        <SectionTitle {...heading} />
+        {heading && <SectionTitle {...heading} />}
 
         {!isSearching && (
           <div className="discovery-tabs">
@@ -1382,7 +1377,7 @@ export default function App() {
             </span>
 
             <button
-              className="secondary-button"
+              className="secondary-button market-refresh-button"
               onClick={refresh}
               type="button"
               disabled={loading || graduationLoading}
@@ -1540,15 +1535,6 @@ export default function App() {
         </div>
 
         <div className="topbar-actions">
-          <div
-            className={`connection-indicator ${
-              connected ? "online" : ""
-            }`}
-          >
-            <span />
-            {connected ? "Connected" : "Wallet"}
-          </div>
-
           <WalletMultiButton className="wallet-button" />
         </div>
       </header>
@@ -1604,18 +1590,10 @@ export default function App() {
         </aside>
 
         <main className="content">
-          <div className="network-banner">
-            <Activity size={15} />
-            <span>
-              Live discovery data — prices and token information
-              are supplied by external market data feeds.
-            </span>
-          </div>
-
           {renderDiscoveryPage()}
 
           <footer className="app-footer">
-            <span>Solana Launchpad</span>
+            <span>PumpingHub</span>
             <span>Built on Solana</span>
             <span>Wallet-first access</span>
           </footer>
