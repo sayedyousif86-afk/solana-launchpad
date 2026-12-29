@@ -1,6 +1,13 @@
 
 import { useState } from "react";
-import { ExternalLink, Loader2, ArrowDownUp } from "lucide-react";
+import {
+  ExternalLink,
+  Loader2,
+  ArrowDownUp,
+  AlertCircle,
+  CheckCircle2,
+  Clock3,
+} from "lucide-react";
 import useTrading from "../hooks/useTrading";
 
 export default function TradePanel({ mint }) {
@@ -8,6 +15,7 @@ export default function TradePanel({ mint }) {
   const [amount, setAmount] = useState("");
   const [slippage, setSlippage] = useState("10");
   const [message, setMessage] = useState("");
+  const [tradeStatus, setTradeStatus] = useState("");
 
   const {
     trade,
@@ -21,98 +29,132 @@ export default function TradePanel({ mint }) {
 
   async function handleTrade(event) {
     event.preventDefault();
+
     setMessage("");
+    setTradeStatus("");
 
     if (!connected) {
-      setMessage("Connect your wallet before trading.");
+      setMessage("Connect your Solana wallet first.");
+      setTradeStatus("error");
       return;
     }
 
     if (!mint) {
-      setMessage("This token does not have a valid mint address.");
+      setMessage("Token mint address is missing.");
+      setTradeStatus("error");
       return;
     }
 
     const numericAmount = Number(amount);
+    const numericSlippage = Number(slippage);
 
     if (!Number.isFinite(numericAmount) || numericAmount <= 0) {
-      setMessage("Enter a valid amount.");
+      setMessage("Enter a valid amount greater than zero.");
+      setTradeStatus("error");
+      return;
+    }
+
+    if (
+      !Number.isFinite(numericSlippage) ||
+      numericSlippage < 1 ||
+      numericSlippage > 50
+    ) {
+      setMessage("Slippage must be between 1% and 50%.");
+      setTradeStatus("error");
       return;
     }
 
     try {
-      await trade({
+      const result = await trade({
         mint,
         action,
         amount: numericAmount,
         denominatedInSol: isBuy,
-        slippage: Number(slippage),
+        slippage: numericSlippage,
         priorityFee: 0.00001,
         pool: "auto",
       });
 
-      setMessage("Transaction confirmed on Solana.");
-      setAmount("");
+      if (result?.confirmed === true) {
+        setMessage("Transaction confirmed on Solana.");
+        setTradeStatus("success");
+        setAmount("");
+      } else {
+        setMessage(
+          result?.message ||
+            "Transaction submitted, but confirmation has not been verified. Check the transaction status before retrying."
+        );
+        setTradeStatus("pending");
+      }
     } catch (err) {
-      setMessage(err?.message || "Transaction failed.");
+      setMessage(
+        err?.message || "The transaction could not be completed."
+      );
+      setTradeStatus("error");
     }
   }
 
   return (
     <section className="trade-panel">
       <div className="trade-panel-header">
-        <div>
-          <h3>Trade token</h3>
-          <p>Transactions require wallet approval.</p>
-        </div>
-        <ArrowDownUp size={20} />
+        <h2>Trade token</h2>
+        <ArrowDownUp size={19} />
       </div>
 
       <div className="trade-tabs">
         <button
           type="button"
-          className={isBuy ? "active buy-tab" : ""}
+          className={isBuy ? "active buy-tab" : "buy-tab"}
           onClick={() => {
             setAction("buy");
             setMessage("");
+            setTradeStatus("");
           }}
+          disabled={loading}
         >
           Buy
         </button>
 
         <button
           type="button"
-          className={!isBuy ? "active sell-tab" : ""}
+          className={!isBuy ? "active sell-tab" : "sell-tab"}
           onClick={() => {
             setAction("sell");
             setMessage("");
+            setTradeStatus("");
           }}
+          disabled={loading}
         >
           Sell
         </button>
       </div>
 
-      <form onSubmit={handleTrade}>
-        <label className="trade-label">
-          {isBuy ? "Amount in SOL" : "Amount in tokens"}
+      <form onSubmit={handleTrade} className="trade-form">
+        <label htmlFor="trade-amount">
+          {isBuy ? "Amount to spend" : "Token amount"}
         </label>
 
         <div className="trade-amount-input">
           <input
+            id="trade-amount"
             type="number"
             min="0"
             step="any"
             placeholder="0.00"
             value={amount}
-            onChange={(event) => setAmount(event.target.value)}
+            onChange={(event) => {
+              setAmount(event.target.value);
+              setMessage("");
+              setTradeStatus("");
+            }}
             disabled={loading}
+            required
           />
+
           <span>{isBuy ? "SOL" : "TOKEN"}</span>
         </div>
 
-        <label className="trade-label" htmlFor="trade-slippage">
-          Slippage tolerance
-        </label>
+        <label htmlFor="trade-slippage">Slippage tolerance</label>
 
         <select
           id="trade-slippage"
@@ -128,13 +170,13 @@ export default function TradePanel({ mint }) {
 
         <button
           type="submit"
-          className={`trade-submit ${isBuy ? "buy-submit" : "sell-submit"}`}
+          className={`trade-submit-button ${isBuy ? "buy-button" : "sell-button"}`}
           disabled={loading || !mint}
         >
           {loading ? (
             <>
-              <Loader2 className="spin" size={18} />
-              Preparing transaction...
+              <Loader2 size={17} className="spin" />
+              Processing transaction...
             </>
           ) : (
             `${isBuy ? "Buy" : "Sell"} token`
@@ -143,24 +185,31 @@ export default function TradePanel({ mint }) {
       </form>
 
       {!connected && (
-        <p className="trade-notice">
-          Connect your Phantom wallet to continue.
-        </p>
+        <div className="trade-wallet-notice">
+          Connect your wallet to start trading.
+        </div>
       )}
 
       {message && (
-        <p className="trade-message" role="status">
-          {message}
-        </p>
+        <div
+          className={`trade-message ${tradeStatus}`}
+          role="status"
+        >
+          {tradeStatus === "success" && <CheckCircle2 size={17} />}
+          {tradeStatus === "pending" && <Clock3 size={17} />}
+          {tradeStatus === "error" && <AlertCircle size={17} />}
+          <span>{message}</span>
+        </div>
       )}
 
-      {error && (
-        <p className="trade-error" role="alert">
+      {error && !message && (
+        <div className="trade-error" role="alert">
+          <AlertCircle size={16} />
           {error}
-        </p>
+        </div>
       )}
 
-      {lastTrade?.signature && (
+      {lastTrade?.explorerUrl && (
         <a
           className="trade-explorer-link"
           href={lastTrade.explorerUrl}
@@ -173,8 +222,8 @@ export default function TradePanel({ mint }) {
       )}
 
       <p className="trade-disclaimer">
-        Review the transaction in your wallet before signing.
-        Network fees and slippage may apply.
+        Review every transaction in your wallet before approving it.
+        Trading involves risk, and slippage may affect the final price.
       </p>
     </section>
   );
