@@ -1,10 +1,17 @@
+
 import React, { useEffect, useMemo, useState } from "react";
 import {
   useWallet,
   useConnection,
 } from "@solana/wallet-adapter-react";
 import { WalletMultiButton } from "@solana/wallet-adapter-react-ui";
-import { Keypair, VersionedTransaction } from "@solana/web3.js";
+import {
+  Keypair,
+  VersionedTransaction,
+  PublicKey,
+  SystemProgram,
+  TransactionMessage,
+} from "@solana/web3.js";
 
 import {
   Search, Plus, TrendingUp, Clock3, Flame, Menu, X,
@@ -27,6 +34,11 @@ const NAV_ITEMS = [
 const API_BASE_URL = "https://solana-launchpad.sayedyousif86.workers.dev";
 const INITIAL_BUY_SOL = 0.001;
 const PRIORITY_FEE_SOL = 0.0005;
+
+const PLATFORM_TREASURY =
+  "FrJz8aMQtC3NhVXghz7tsbbauTiM2ocWLb7PiwwCHhLn";
+
+const PLATFORM_CREATION_FEE_USD = 1;
 
 function shortenAddress(address) {
   if (!address) return "Not available";
@@ -174,6 +186,140 @@ async function readCreatorAllocation(connection, mintPublicKey, ownerPublicKey) 
   };
 }
 
+/*
+ * Adds the creation fee to the same transaction as token creation.
+ * The fee quote comes from the Worker and must contain a valid
+ * positive lamport amount.
+ */
+async function addCreationFeeToTransaction({
+  transaction,
+  connection,
+  walletPublicKey,
+  mintPublicKey,
+  creationFee,
+}) {
+  if (!creationFee || typeof creationFee !== "object") {
+    throw new Error(
+      "The Worker did not return a valid token creation fee quote. No transaction was submitted."
+    );
+  }
+
+  const treasury = new PublicKey(PLATFORM_TREASURY);
+
+  if (
+    creationFee.treasury &&
+    creationFee.treasury !== PLATFORM_TREASURY
+  ) {
+    throw new Error(
+      "The creation fee treasury does not match the configured PumpingHub treasury."
+    );
+  }
+
+  const feeValue =
+    creationFee.amountLamports ??
+    creationFee.lamports ??
+    creationFee.feeLamports;
+
+  const feeLamports = Number(feeValue);
+
+  if (
+    !Number.isSafeInteger(feeLamports) ||
+    feeLamports <= 0
+  ) {
+    throw new Error(
+      "The Worker returned an invalid creation fee amount. No transaction was submitted."
+    );
+  }
+
+  if (
+    creationFee.amountUsd !== undefined &&
+    Math.abs(Number(creationFee.amountUsd) - PLATFORM_CREATION_FEE_USD) > 0.001
+  ) {
+    throw new Error(
+      "The creation fee quote is not the configured $1 USD-equivalent fee."
+    );
+  }
+
+  const originalRequiredSigners =
+    transaction.message.staticAccountKeys.slice(
+      0,
+      transaction.message.header.numRequiredSignatures
+    );
+
+  const unexpectedSigner = originalRequiredSigners.find(
+    (key) =>
+      !key.equals(walletPublicKey) &&
+      !key.equals(mintPublicKey)
+  );
+
+  if (unexpectedSigner) {
+    throw new Error(
+      "The launch transaction requires an unexpected signer. It was not modified or submitted."
+    );
+  }
+
+  const lookupTables = [];
+
+  for (const lookup of transaction.message.addressTableLookups || []) {
+    const response = await connection.getAddressLookupTable(
+      lookup.accountKey,
+      { commitment: "confirmed" }
+    );
+
+    if (!response.value) {
+      throw new Error(
+        "Could not resolve a transaction address lookup table. Please try again."
+      );
+    }
+
+    lookupTables.push(response.value);
+  }
+
+  const message = TransactionMessage.decompile(
+    transaction.message,
+    {
+      addressLookupTableAccounts: lookupTables,
+    }
+  );
+
+  message.instructions.push(
+    SystemProgram.transfer({
+      fromPubkey: walletPublicKey,
+      toPubkey: treasury,
+      lamports: feeLamports,
+    })
+  );
+
+  const updatedMessage = message.compileToV0Message(lookupTables);
+  const updatedTransaction = new VersionedTransaction(updatedMessage);
+
+  const updatedRequiredSigners =
+    updatedTransaction.message.staticAccountKeys.slice(
+      0,
+      updatedTransaction.message.header.numRequiredSignatures
+    );
+
+  const walletIsRequired = updatedRequiredSigners.some(
+    (key) => key.equals(walletPublicKey)
+  );
+
+  const mintIsRequired = updatedRequiredSigners.some(
+    (key) => key.equals(mintPublicKey)
+  );
+
+  if (!walletIsRequired || !mintIsRequired) {
+    throw new Error(
+      "Updated launch transaction signer verification failed. Nothing was submitted."
+    );
+  }
+
+  return {
+    transaction: updatedTransaction,
+    feeLamports,
+    feeSol: feeLamports / 1_000_000_000,
+  };
+}
+
 function normalizeToken(token, status = "Market data") {
   if (!token) return null;
 
@@ -248,10 +394,7 @@ function Logo() {
   return (
     <div className="brand">
       <div className="brand-mark">
-        <img
-          src="/pumpinghub-logo.png"
-          alt="PumpingHub"
-        />
+        <img src="/pumpinghub-logo.png" alt="PumpingHub" />
       </div>
       <span>PumpingHub</span>
     </div>
@@ -700,37 +843,26 @@ function CreateToken() {
         );
       }
 
-      const transaction = VersionedTransaction.deserialize(
+      const originalTransaction = VersionedTransaction.deserialize(
         binaryTransaction
       );
 
-      const requiredSignerCount =
-        transaction.message.header.numRequiredSignatures;
+      const feeResult = await addCreationFeeToTransaction({
+        transaction: originalTransaction,
+        connection,
+        walletPublicKey: publicKey,
+        mintPublicKey: mintKeypair.publicKey,
+        creationFee: buildResult.creationFee,
+      });
 
-      const requiredSigners =
-        transaction.message.staticAccountKeys.slice(
-          0,
-          requiredSignerCount
-        );
+      const transaction = feeResult.transaction;
 
-      const mintIsRequired = requiredSigners.some(
-        (key) => key.equals(mintKeypair.publicKey)
-      );
-
-      const walletIsRequired = requiredSigners.some(
-        (key) => key.equals(publicKey)
-      );
-
-      if (!mintIsRequired || !walletIsRequired) {
-        throw new Error(
-          "Launch transaction signer verification failed. Nothing was submitted."
-        );
-      }
-
+      // Sign the modified transaction with the newly generated mint keypair.
+      // The wallet will sign it through Phantom when sendTransaction is called.
       transaction.sign([mintKeypair]);
 
       setMessage(
-        "Review and approve the launch transaction in Phantom."
+        `Review in Phantom: $${PLATFORM_CREATION_FEE_USD.toFixed(2)} USD-equivalent PumpingHub creation fee (${feeResult.feeSol.toFixed(9)} SOL), plus the initial buy, priority fee and network costs.`
       );
 
       const signature = await sendTransaction(
@@ -767,10 +899,11 @@ function CreateToken() {
         signature,
         solscan: `https://solscan.io/token/${mintAddress}`,
         transactionUrl: `https://solscan.io/tx/${signature}`,
+        creationFeeSol: feeResult.feeSol,
       });
 
       setMessage(
-        "Token successfully created on Solana mainnet!"
+        "Token successfully created on Solana mainnet. The creation fee was included in the confirmed transaction."
       );
 
       setAllocationLoading(true);
@@ -941,6 +1074,19 @@ function CreateToken() {
             />
           </label>
 
+          <div className="storage-warning creation-fee-notice">
+            <ShieldCheck size={19} />
+            <div>
+              <strong>PumpingHub creation fee: $1 USD-equivalent</strong>
+              <p>
+                The fee is converted to SOL using the current Worker quote
+                and transferred to the PumpingHub treasury in the same
+                transaction as token creation. Initial buy, priority and
+                Solana network costs are additional.
+              </p>
+            </div>
+          </div>
+
           {message && (
             <div className="create-message" role="status">
               {launchResult
@@ -980,6 +1126,7 @@ function CreateToken() {
           <p className="form-note">
             Initial buy: {INITIAL_BUY_SOL} SOL.
             Priority fee: {PRIORITY_FEE_SOL} SOL.
+            Creation fee: $1 USD-equivalent in SOL.
             Network fees and any additional on-chain costs are extra.
             Review the transaction and total cost in Phantom before approving.
           </p>
@@ -1036,6 +1183,11 @@ function CreateToken() {
                     >
                       View launch transaction
                     </a>
+                  </p>
+                  <p>
+                    PumpingHub creation fee:
+                    {" "}
+                    {launchResult.creationFeeSol.toFixed(9)} SOL
                   </p>
                 </div>
               </div>
@@ -1330,21 +1482,9 @@ export default function App() {
         {!isSearching && (
           <div className="discovery-tabs">
             {[
-              {
-                id: "trending",
-                label: "Trending",
-                icon: Flame,
-              },
-              {
-                id: "new",
-                label: "Latest",
-                icon: Clock3,
-              },
-              {
-                id: "graduating",
-                label: "Graduating",
-                icon: TrendingUp,
-              },
+              { id: "trending", label: "Trending", icon: Flame },
+              { id: "new", label: "Latest", icon: Clock3 },
+              { id: "graduating", label: "Graduating", icon: TrendingUp },
             ].map((item) => {
               const Icon = item.icon;
 
