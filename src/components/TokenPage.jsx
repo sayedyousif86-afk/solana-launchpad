@@ -1,17 +1,38 @@
 
 import { useCallback, useEffect, useState } from "react";
 import {
+  Connection,
+  PublicKey,
+} from "@solana/web3.js";
+import {
   ArrowLeft,
   Copy,
   ExternalLink,
   TrendingUp,
-  Users,
   Activity,
   RefreshCw,
   AlertCircle,
+  CheckCircle2,
+  Clock3,
 } from "lucide-react";
 import TradePanel from "./TradePanel";
 import { getTokenMarket } from "../lib/marketData";
+
+const RPC_URL = "https://api.mainnet-beta.solana.com";
+
+const PUMP_PROGRAM_ID = new PublicKey(
+  "6EF8rrecthR5Dkzon8Nwu78hRvfCKubJ14M5uBEwF6P"
+);
+
+const GLOBAL_ACCOUNT = new PublicKey(
+  "4wTV1YmiEkRvAtNtsSGPtUrqRYQMe5SKy2uB4Jjaxnjf"
+);
+
+const connection = new Connection(RPC_URL, "confirmed");
+
+const CURVE_DISCRIMINATOR = [
+  23, 183, 248, 55, 96, 216, 172, 96,
+];
 
 function shortenAddress(address) {
   if (!address) return "Not available";
@@ -19,7 +40,11 @@ function shortenAddress(address) {
 }
 
 function formatUSD(value) {
-  if (value === null || value === undefined || !Number.isFinite(Number(value))) {
+  if (
+    value === null ||
+    value === undefined ||
+    !Number.isFinite(Number(value))
+  ) {
     return "—";
   }
 
@@ -35,7 +60,11 @@ function formatUSD(value) {
 }
 
 function formatCompactUSD(value) {
-  if (value === null || value === undefined || !Number.isFinite(Number(value))) {
+  if (
+    value === null ||
+    value === undefined ||
+    !Number.isFinite(Number(value))
+  ) {
     return "—";
   }
 
@@ -48,7 +77,11 @@ function formatCompactUSD(value) {
 }
 
 function formatChange(value) {
-  if (value === null || value === undefined || !Number.isFinite(Number(value))) {
+  if (
+    value === null ||
+    value === undefined ||
+    !Number.isFinite(Number(value))
+  ) {
     return "—";
   }
 
@@ -57,11 +90,126 @@ function formatChange(value) {
   return `${number > 0 ? "+" : ""}${number.toFixed(2)}%`;
 }
 
+function readU64(data, offset) {
+  const view = new DataView(
+    data.buffer,
+    data.byteOffset,
+    data.byteLength
+  );
+
+  return view.getBigUint64(offset, true);
+}
+
+function formatDate(timestamp) {
+  if (!timestamp) return "Time unavailable";
+
+  return new Date(timestamp * 1000).toLocaleString();
+}
+
+async function getPumpCurve(mint) {
+  const mintKey = new PublicKey(mint);
+
+  const [curveAddress] = PublicKey.findProgramAddressSync(
+    [
+      new TextEncoder().encode("bonding-curve"),
+      mintKey.toBuffer(),
+    ],
+    PUMP_PROGRAM_ID
+  );
+
+  const [curveAccount, globalAccount] = await Promise.all([
+    connection.getAccountInfo(curveAddress, "confirmed"),
+    connection.getAccountInfo(GLOBAL_ACCOUNT, "confirmed"),
+  ]);
+
+  if (!curveAccount || !curveAccount.owner.equals(PUMP_PROGRAM_ID)) {
+    return null;
+  }
+
+  const data = curveAccount.data;
+
+  if (data.length < 49) {
+    throw new Error("The bonding curve account has an invalid layout.");
+  }
+
+  for (let i = 0; i < CURVE_DISCRIMINATOR.length; i++) {
+    if (data[i] !== CURVE_DISCRIMINATOR[i]) {
+      throw new Error("Unrecognized Pump.fun bonding curve account.");
+    }
+  }
+
+  const virtualTokenReserves = readU64(data, 8);
+  const virtualSolReserves = readU64(data, 16);
+  const realTokenReserves = readU64(data, 24);
+  const realSolReserves = readU64(data, 32);
+  const totalSupply = readU64(data, 40);
+  const complete = data[48] === 1;
+
+  let initialRealTokenReserves = 0n;
+
+  if (globalAccount && globalAccount.data.length >= 97) {
+    initialRealTokenReserves = readU64(
+      globalAccount.data,
+      89
+    );
+  }
+
+  let progress = null;
+
+  if (initialRealTokenReserves > 0n) {
+    const remaining = Number(realTokenReserves);
+    const initial = Number(initialRealTokenReserves);
+
+    progress = Math.max(
+      0,
+      Math.min(100, ((initial - remaining) / initial) * 100)
+    );
+  }
+
+  return {
+    address: curveAddress.toBase58(),
+    virtualTokenReserves: virtualTokenReserves.toString(),
+    virtualSolReserves: virtualSolReserves.toString(),
+    realTokenReserves: realTokenReserves.toString(),
+    realSolReserves: realSolReserves.toString(),
+    totalSupply: totalSupply.toString(),
+    realSol: Number(realSolReserves) / 1_000_000_000,
+    progress,
+    complete,
+  };
+}
+
+async function getRecentActivity(address) {
+  const publicKey = new PublicKey(address);
+
+  const signatures = await connection.getSignaturesForAddress(
+    publicKey,
+    { limit: 8 },
+    "confirmed"
+  );
+
+  return signatures.map((item) => ({
+    signature: item.signature,
+    blockTime: item.blockTime,
+    slot: item.slot,
+    failed: Boolean(item.err),
+    confirmationStatus: item.confirmationStatus,
+  }));
+}
+
 export default function TokenPage({ token, onBack }) {
   const [copied, setCopied] = useState(false);
   const [market, setMarket] = useState(token || null);
   const [refreshing, setRefreshing] = useState(false);
   const [marketError, setMarketError] = useState("");
+
+  const [curve, setCurve] = useState(null);
+  const [curveLoading, setCurveLoading] = useState(false);
+  const [curveError, setCurveError] = useState("");
+
+  const [activity, setActivity] = useState([]);
+  const [activityLoading, setActivityLoading] = useState(false);
+  const [activityError, setActivityError] = useState("");
 
   const mint = token?.mint || token?.address || null;
 
@@ -92,8 +240,53 @@ export default function TokenPage({ token, onBack }) {
     }
   }, [mint]);
 
+  const refreshOnChain = useCallback(async () => {
+    if (!mint) return;
+
+    setCurveLoading(true);
+    setActivityLoading(true);
+    setCurveError("");
+    setActivityError("");
+
+    try {
+      const result = await getPumpCurve(mint);
+      setCurve(result);
+    } catch (error) {
+      setCurve(null);
+      setCurveError(
+        error?.message || "Unable to read bonding curve data."
+      );
+    } finally {
+      setCurveLoading(false);
+    }
+
+    try {
+      let activityAddress = mint;
+
+      const curveResult = await getPumpCurve(mint);
+
+      if (curveResult?.address) {
+        activityAddress = curveResult.address;
+      } else if (market?.pairAddress) {
+        activityAddress = market.pairAddress;
+      }
+
+      const records = await getRecentActivity(activityAddress);
+      setActivity(records);
+    } catch (error) {
+      setActivity([]);
+      setActivityError(
+        error?.message || "Unable to load on-chain transactions."
+      );
+    } finally {
+      setActivityLoading(false);
+    }
+  }, [mint, market?.pairAddress]);
+
   useEffect(() => {
     setMarket(token || null);
+    setCurve(null);
+    setActivity([]);
   }, [token]);
 
   useEffect(() => {
@@ -105,6 +298,16 @@ export default function TokenPage({ token, onBack }) {
 
     return () => clearInterval(interval);
   }, [mint, refreshMarket]);
+
+  useEffect(() => {
+    if (!mint) return;
+
+    refreshOnChain();
+
+    const interval = setInterval(refreshOnChain, 30000);
+
+    return () => clearInterval(interval);
+  }, [mint, refreshOnChain]);
 
   if (!token) {
     return (
@@ -215,7 +418,10 @@ export default function TokenPage({ token, onBack }) {
                 disabled={refreshing}
                 aria-label="Refresh market data"
               >
-                <RefreshCw size={16} className={refreshing ? "spin" : ""} />
+                <RefreshCw
+                  size={16}
+                  className={refreshing ? "spin" : ""}
+                />
               </button>
             </div>
 
@@ -238,9 +444,9 @@ export default function TokenPage({ token, onBack }) {
 
             <div className="token-chart-placeholder">
               <Activity size={30} />
-              <p>Historical chart integration is not connected yet.</p>
+              <p>Live price statistics refresh automatically.</p>
               <span>
-                Current market statistics refresh automatically.
+                Historical chart data is provided by the external market chart.
               </span>
             </div>
 
@@ -254,6 +460,102 @@ export default function TokenPage({ token, onBack }) {
                 Open live chart on DexScreener
                 <ExternalLink size={14} />
               </a>
+            )}
+          </section>
+
+          <section className="token-curve-card">
+            <div className="token-section-heading">
+              <div>
+                <h2>Bonding curve</h2>
+                <p>On-chain Pump.fun curve status</p>
+              </div>
+              <Activity size={20} />
+            </div>
+
+            {curveLoading && !curve && (
+              <p className="token-chain-loading">
+                Reading curve account from Solana...
+              </p>
+            )}
+
+            {curveError && (
+              <p className="token-market-error" role="status">
+                <AlertCircle size={15} />
+                {curveError}
+              </p>
+            )}
+
+            {!curveLoading && !curve && !curveError && (
+              <p className="token-chain-loading">
+                No active Pump.fun bonding curve was found for this token.
+                It may use another launch or liquidity pool.
+              </p>
+            )}
+
+            {curve && (
+              <>
+                <div className="token-curve-status">
+                  {curve.complete ? (
+                    <>
+                      <CheckCircle2 size={17} />
+                      Bonding curve completed
+                    </>
+                  ) : (
+                    <>
+                      <Activity size={17} />
+                      Bonding curve active
+                    </>
+                  )}
+                </div>
+
+                <div className="token-curve-progress-heading">
+                  <span>Curve progress</span>
+                  <strong>
+                    {curve.progress === null
+                      ? "Unavailable"
+                      : `${curve.progress.toFixed(2)}%`}
+                  </strong>
+                </div>
+
+                <div
+                  className="token-curve-progress-track"
+                  role="progressbar"
+                  aria-valuemin="0"
+                  aria-valuemax="100"
+                  aria-valuenow={curve.progress ?? 0}
+                >
+                  <div
+                    className="token-curve-progress-fill"
+                    style={{
+                      width: `${curve.progress ?? 0}%`,
+                    }}
+                  />
+                </div>
+
+                <div className="token-curve-stats">
+                  <div>
+                    <span>Real SOL reserves</span>
+                    <strong>{curve.realSol.toFixed(4)} SOL</strong>
+                  </div>
+
+                  <div>
+                    <span>Real token reserves</span>
+                    <strong>
+                      {Number(curve.realTokenReserves).toLocaleString("en-US")}
+                    </strong>
+                  </div>
+                </div>
+
+                <a
+                  className="token-external-link"
+                  href={`https://solscan.io/account/${curve.address}`}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  View curve account on Solscan
+                  <ExternalLink size={14} />
+                </a>
+              </>
             )}
           </section>
 
@@ -300,30 +602,87 @@ export default function TokenPage({ token, onBack }) {
             <div className="token-section-heading">
               <div>
                 <h2>Recent transactions</h2>
-                <p>On-chain activity</p>
+                <p>Live on-chain transaction signatures</p>
               </div>
-              <Users size={20} />
-            </div>
 
-            <div className="token-chart-placeholder">
-              <Activity size={28} />
-              <p>Detailed transaction history is not connected yet.</p>
-              <span>
-                Use Solscan to inspect actual on-chain transactions.
-              </span>
-            </div>
-
-            {mint && (
-              <a
-                className="token-external-link"
-                href={`https://solscan.io/token/${mint}#transfers`}
-                target="_blank"
-                rel="noreferrer"
+              <button
+                type="button"
+                onClick={refreshOnChain}
+                disabled={activityLoading}
+                aria-label="Refresh on-chain activity"
               >
-                View token transfers on Solscan
-                <ExternalLink size={14} />
-              </a>
+                <RefreshCw
+                  size={16}
+                  className={activityLoading ? "spin" : ""}
+                />
+              </button>
+            </div>
+
+            {activityLoading && activity.length === 0 && (
+              <p className="token-chain-loading">
+                Loading transactions from Solana...
+              </p>
             )}
+
+            {activityError && (
+              <p className="token-market-error" role="status">
+                <AlertCircle size={15} />
+                {activityError}
+              </p>
+            )}
+
+            {!activityLoading &&
+              !activityError &&
+              activity.length === 0 && (
+                <p className="token-chain-loading">
+                  No recent transactions were returned by Solana.
+                </p>
+              )}
+
+            {activity.length > 0 && (
+              <div className="token-activity-list">
+                {activity.map((item) => (
+                  <a
+                    className="token-activity-item"
+                    href={`https://solscan.io/tx/${item.signature}`}
+                    target="_blank"
+                    rel="noreferrer"
+                    key={item.signature}
+                  >
+                    <div className="token-activity-icon">
+                      {item.failed ? (
+                        <AlertCircle size={17} />
+                      ) : (
+                        <Activity size={17} />
+                      )}
+                    </div>
+
+                    <div className="token-activity-details">
+                      <strong>
+                        {shortenAddress(item.signature)}
+                      </strong>
+                      <span>
+                        {formatDate(item.blockTime)}
+                      </span>
+                    </div>
+
+                    <div className="token-activity-status">
+                      {item.failed ? (
+                        <span className="negative">Failed</span>
+                      ) : (
+                        <span className="positive">Confirmed</span>
+                      )}
+                      <ExternalLink size={13} />
+                    </div>
+                  </a>
+                ))}
+              </div>
+            )}
+
+            <p className="token-activity-note">
+              These are real transaction records for the token or its
+              detected pool account. Buy/sell amounts are not inferred.
+            </p>
           </section>
         </div>
 
