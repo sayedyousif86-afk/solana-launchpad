@@ -42,34 +42,45 @@ function hasNumericValue(value) {
 function getNumericValue(...values) {
   for (const value of values) {
     if (value === null || value === undefined || value === "") continue;
+
     if (typeof value === "object") {
       const nested = value.h24 ?? value.H24 ?? value.usd ??
         value.value ?? value.amount;
+
       if (nested !== undefined && nested !== null) {
         const number = Number(nested);
         if (Number.isFinite(number)) return number;
       }
+
       continue;
     }
+
     const number = Number(value);
     if (Number.isFinite(number)) return number;
   }
+
   return null;
 }
 
 function formatUSD(value) {
   if (!hasNumericValue(value)) return "—";
+
   const number = Number(value);
+
   if (number === 0) return "$0";
+
   if (number < 0.000001) {
     return `$${number.toFixed(10).replace(/0+$/, "").replace(/\.$/, "")}`;
   }
+
   if (number < 0.01) {
     return `$${number.toFixed(8).replace(/0+$/, "").replace(/\.$/, "")}`;
   }
+
   if (number < 1) {
     return `$${number.toFixed(6).replace(/0+$/, "").replace(/\.$/, "")}`;
   }
+
   return number.toLocaleString("en-US", {
     style: "currency",
     currency: "USD",
@@ -79,16 +90,29 @@ function formatUSD(value) {
 
 function formatCompactUSD(value) {
   if (!hasNumericValue(value)) return "—";
+
   const number = Number(value);
-  if (number >= 1_000_000_000) return `$${(number / 1_000_000_000).toFixed(2)}B`;
-  if (number >= 1_000_000) return `$${(number / 1_000_000).toFixed(2)}M`;
-  if (number >= 1_000) return `$${(number / 1_000).toFixed(2)}K`;
+
+  if (number >= 1_000_000_000) {
+    return `$${(number / 1_000_000_000).toFixed(2)}B`;
+  }
+
+  if (number >= 1_000_000) {
+    return `$${(number / 1_000_000).toFixed(2)}M`;
+  }
+
+  if (number >= 1_000) {
+    return `$${(number / 1_000).toFixed(2)}K`;
+  }
+
   return formatUSD(number);
 }
 
 function formatChange(value) {
   if (!hasNumericValue(value)) return "—";
+
   const number = Number(value);
+
   return `${number > 0 ? "+" : ""}${number.toFixed(2)}%`;
 }
 
@@ -299,6 +323,14 @@ function TokenCard({ token, onSelect }) {
   const hasChange = hasNumericValue(token.change);
   const positive = hasChange && Number(token.change) >= 0;
 
+  const hasGraduationProgress =
+    token.graduationProgress !== undefined &&
+    Number.isFinite(Number(token.graduationProgress));
+
+  const graduationProgress = hasGraduationProgress
+    ? Math.min(100, Math.max(0, Number(token.graduationProgress)))
+    : 0;
+
   return (
     <button
       className="token-card"
@@ -307,6 +339,7 @@ function TokenCard({ token, onSelect }) {
     >
       <div className="token-card-top">
         <TokenAvatar token={token} />
+
         <div className="token-identity">
           <strong>{token.name}</strong>
           <span>${token.symbol}</span>
@@ -323,6 +356,33 @@ function TokenCard({ token, onSelect }) {
       </div>
 
       <p className="token-description">{token.description}</p>
+
+      {hasGraduationProgress && (
+        <div className="token-card-graduation">
+          <div className="token-card-graduation-header">
+            <span>
+              {token.graduated
+                ? "Graduated"
+                : "Bonding curve progress"}
+            </span>
+            <strong>{graduationProgress.toFixed(1)}%</strong>
+          </div>
+
+          <div
+            className="token-card-graduation-track"
+            role="progressbar"
+            aria-label="Bonding curve progress"
+            aria-valuenow={graduationProgress}
+            aria-valuemin={0}
+            aria-valuemax={100}
+          >
+            <div
+              className="token-card-graduation-fill"
+              style={{ width: `${graduationProgress}%` }}
+            />
+          </div>
+        </div>
+      )}
 
       <div className="token-card-stats">
         <div>
@@ -586,10 +646,8 @@ function CreateToken() {
       setUploadedData(uploadResult);
       setMessage("Preparing Solana token creation transaction...");
 
-      // Generate the mint keypair in this browser.
       mintKeypair = Keypair.generate();
 
-      // Only the mint public address is sent to the Worker.
       const buildResponse = await fetch(
         `${API_BASE_URL}/api/token/build`,
         {
@@ -665,8 +723,6 @@ function CreateToken() {
         );
       }
 
-      // Sign the new mint locally.
-      // Phantom signs for the creator wallet.
       transaction.sign([mintKeypair]);
 
       setMessage(
@@ -713,9 +769,6 @@ function CreateToken() {
         "Token successfully created on Solana mainnet!"
       );
 
-      // Read the actual supply and creator wallet token balance.
-      // If the RPC cannot return the allocation, the successful launch
-      // remains successful and the allocation can be checked separately.
       setAllocationLoading(true);
 
       try {
@@ -1087,6 +1140,8 @@ export default function App() {
     latestProfiles,
     latestBoosted,
     topBoosted,
+    graduatingTokens: verifiedGraduatingTokens,
+    graduationLoading,
     loading,
     searching,
     error,
@@ -1144,10 +1199,27 @@ export default function App() {
     [searchResults]
   );
 
+  const graduatingDisplayTokens = useMemo(
+    () =>
+      (verifiedGraduatingTokens || [])
+        .map((token) =>
+          normalizeToken(
+            token,
+            token.graduated
+              ? "Graduated"
+              : `Approaching graduation · ${Number(
+                  token.graduationProgress
+                ).toFixed(1)}%`
+          )
+        )
+        .filter((token) => token?.address && hasTokenImage(token)),
+    [verifiedGraduatingTokens]
+  );
+
   const currentTokens = useMemo(() => {
     if (search.trim()) return searchedTokens;
     if (activePage === "new") return newTokens;
-    if (activePage === "graduating") return [];
+    if (activePage === "graduating") return graduatingDisplayTokens;
     return trendingTokens;
   }, [
     search,
@@ -1155,6 +1227,7 @@ export default function App() {
     activePage,
     newTokens,
     trendingTokens,
+    graduatingDisplayTokens,
   ]);
 
   function navigate(page) {
@@ -1213,27 +1286,6 @@ export default function App() {
       );
     }
 
-    if (activePage === "graduating") {
-      return (
-        <div className="page-content">
-          <SectionTitle
-            eyebrow="Launch milestones"
-            title="Graduating tokens"
-            description="Tokens approaching graduation will appear here when verified graduation data is connected."
-          />
-
-          <div className="empty-state">
-            <Rocket size={36} />
-            <h3>Graduation tracking not connected</h3>
-            <p>
-              We will not label tokens as graduating without
-              reliable launchpad curve and graduation data.
-            </p>
-          </div>
-        </div>
-      );
-    }
-
     const isSearching = Boolean(search.trim());
 
     const heading = isSearching
@@ -1248,18 +1300,28 @@ export default function App() {
             title: "Latest tokens",
             description: "Explore recently boosted token profiles.",
           }
-        : {
-            eyebrow: "Discover projects",
-            title: "Trending tokens",
-            description: "Explore the tokens currently appearing in the top boosted feed.",
-          };
+        : activePage === "graduating"
+          ? {
+              eyebrow: "Verified on-chain progress",
+              title: "Graduating tokens",
+              description:
+                "Pump.fun tokens with verified bonding curves approaching completion or already graduated.",
+            }
+          : {
+              eyebrow: "Discover projects",
+              title: "Trending tokens",
+              description: "Explore the tokens currently appearing in the top boosted feed.",
+            };
 
     const displayTokens = isSearching
       ? searchedTokens
       : currentTokens;
 
-    const isInitialLoading =
-      loading && !isSearching && displayTokens.length === 0;
+    const isInitialLoading = (
+      activePage === "graduating"
+        ? graduationLoading
+        : loading
+    ) && !isSearching && displayTokens.length === 0;
 
     return (
       <div className="page-content">
@@ -1313,14 +1375,17 @@ export default function App() {
         {!isSearching && (
           <div className="market-toolbar">
             <span>
-              {displayTokens.length} results with images
+              {displayTokens.length} results
+              {activePage === "graduating"
+                ? " with verified Pump.fun curves"
+                : " with images"}
             </span>
 
             <button
               className="secondary-button"
               onClick={refresh}
               type="button"
-              disabled={loading}
+              disabled={loading || graduationLoading}
             >
               <RefreshCw size={15} />
               Refresh
@@ -1329,8 +1394,14 @@ export default function App() {
         )}
 
         {isInitialLoading ? (
-          <LoadingState />
-        ) : error && displayTokens.length === 0 ? (
+          <LoadingState
+            message={
+              activePage === "graduating"
+                ? "Checking on-chain bonding curves..."
+                : "Loading market data..."
+            }
+          />
+        ) : error && displayTokens.length === 0 && !isSearching ? (
           <ErrorState
             message={error}
             onRetry={refresh}
@@ -1354,7 +1425,9 @@ export default function App() {
               <div>
                 <h2>All tokens</h2>
                 <p>
-                  Tokens with available logos and market data
+                  {activePage === "graduating"
+                    ? "Tokens with verified on-chain bonding curve progress"
+                    : "Tokens with available logos and market data"}
                 </p>
               </div>
               <span>{displayTokens.length} results</span>
@@ -1369,18 +1442,26 @@ export default function App() {
           <div className="empty-state">
             {isSearching
               ? <Search size={30} />
-              : <BarChart3 size={30} />}
+              : activePage === "graduating"
+                ? <Rocket size={30} />
+                : <BarChart3 size={30} />}
 
             <h3>
               {isSearching
                 ? "No matching tokens with images"
-                : "No tokens with images available"}
+                : activePage === "graduating"
+                  ? graduationLoading
+                    ? "Checking on-chain bonding curves..."
+                    : "No verified graduating tokens found"
+                  : "No tokens with images available"}
             </h3>
 
             <p>
               {isSearching
                 ? "Try another token name, symbol or mint address."
-                : "Tokens without available logo images are hidden from this list."}
+                : activePage === "graduating"
+                  ? "No verified Pump.fun curves currently meet the 70% graduation threshold. The tracker checks tokens from the latest and top-boosted feeds."
+                  : "Tokens without available logo images are hidden from this list."}
             </p>
           </div>
         )}
