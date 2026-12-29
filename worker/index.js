@@ -1,7 +1,12 @@
 
 const PUMPPORTAL_LOCAL_URL = "https://pumpportal.fun/api/trade-local";
-
 const APP_ORIGIN = "https://solana-launchpad.sayedyousif86.workers.dev";
+
+// PumpingHub platform treasury wallet.
+const PLATFORM_TREASURY =
+  "FrJz8aMQtC3NhVXghz7tsbbauTiM2ocWLb7PiwwCHhLn";
+
+const PLATFORM_CREATION_FEE_USD = 1;
 
 const ALLOWED_POOLS = new Set([
   "pump",
@@ -60,6 +65,49 @@ function encodeBase64(buffer) {
   }
 
   return btoa(binary);
+}
+
+// Calculates the US$1 creation fee using the current SOL/USD price.
+// If the price service is unavailable, token creation fails safely.
+async function getCreationFeeQuote() {
+  const response = await fetch(
+    "https://api.coingecko.com/api/v3/simple/price?ids=solana&vs_currencies=usd",
+    {
+      method: "GET",
+      headers: {
+        "Accept": "application/json",
+      },
+      signal: AbortSignal.timeout(10000),
+    }
+  );
+
+  if (!response.ok) {
+    throw new Error("SOL_PRICE_UNAVAILABLE");
+  }
+
+  const data = await response.json();
+  const solUsd = Number(data?.solana?.usd);
+
+  if (!Number.isFinite(solUsd) || solUsd <= 0) {
+    throw new Error("INVALID_SOL_PRICE");
+  }
+
+  const feeLamports = Math.ceil(
+    (PLATFORM_CREATION_FEE_USD / solUsd) * 1_000_000_000
+  );
+
+  if (!Number.isSafeInteger(feeLamports) || feeLamports <= 0) {
+    throw new Error("INVALID_CREATION_FEE");
+  }
+
+  return {
+    feeUsd: PLATFORM_CREATION_FEE_USD,
+    feeLamports,
+    feeSol: (feeLamports / 1_000_000_000).toFixed(9),
+    solUsd,
+    treasury: PLATFORM_TREASURY,
+    quotedAt: new Date().toISOString(),
+  };
 }
 
 async function readJson(request) {
@@ -424,8 +472,6 @@ async function buildTokenCreation(request, headers) {
     }, status, headers);
   }
 
-  // The mint field must always be the public address.
-  // Never send a mint secret key to this Worker or PumpPortal.
   if (
     !body ||
     !isValidPublicKey(body.publicKey) ||
@@ -481,6 +527,20 @@ async function buildTokenCreation(request, headers) {
       success: false,
       error: "Invalid launch transaction settings.",
     }, 400, headers);
+  }
+
+  // Obtain the creation fee quote before building the launch transaction.
+  let creationFee;
+
+  try {
+    creationFee = await getCreationFeeQuote();
+  } catch (error) {
+    console.error("Creation fee quote failed:", error);
+
+    return json({
+      success: false,
+      error: "The SOL creation fee could not be calculated. Please try again shortly.",
+    }, 503, headers);
   }
 
   const payload = {
@@ -541,6 +601,9 @@ async function buildTokenCreation(request, headers) {
     return json({
       success: true,
       transaction: encodeBase64(transaction),
+
+      // The frontend must add this transfer to the launch transaction.
+      creationFee,
     }, 200, headers);
   } catch (error) {
     console.error("PumpPortal create request failed:", error);
@@ -692,6 +755,11 @@ export default {
         tokenImageStorage: env.TOKEN_ASSETS
           ? "configured"
           : "not-configured",
+        creationFee: {
+          amountUsd: PLATFORM_CREATION_FEE_USD,
+          currency: "SOL",
+          treasury: PLATFORM_TREASURY,
+        },
       }, 200, headers);
     }
 
@@ -720,3 +788,4 @@ export default {
     }, 404, headers);
   },
 };
+
