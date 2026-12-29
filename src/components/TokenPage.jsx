@@ -11,15 +11,12 @@ import {
   AlertCircle,
   CheckCircle2,
   BarChart3,
-  Droplets,
-  Coins,
 } from "lucide-react";
 
 import TradePanel from "./TradePanel";
 import { getTokenMarket } from "../lib/marketData";
 
 const RPC_URL = "https://solana-rpc.publicnode.com";
-
 const PUMP_PROGRAM_ID =
   "6EF8rrecthR5Dkzon8Nwu78hRvfCKubJ14M5uBEwF6P";
 
@@ -38,7 +35,6 @@ function shortenAddress(address) {
 
 function formatUSD(value) {
   const number = Number(value);
-
   if (!Number.isFinite(number)) return "—";
 
   if (number < 0.000001) {
@@ -54,7 +50,6 @@ function formatUSD(value) {
 
 function formatCompactUSD(value) {
   const number = Number(value);
-
   if (!Number.isFinite(number)) return "—";
 
   return new Intl.NumberFormat("en-US", {
@@ -67,9 +62,7 @@ function formatCompactUSD(value) {
 
 function formatChange(value) {
   const number = Number(value);
-
   if (!Number.isFinite(number)) return "—";
-
   return `${number > 0 ? "+" : ""}${number.toFixed(2)}%`;
 }
 
@@ -115,9 +108,7 @@ async function getPumpCurve(mint) {
         (byte, index) => curveData[index] === byte
       );
 
-    if (!validDiscriminator) {
-      return null;
-    }
+    if (!validDiscriminator) return null;
 
     const virtualTokenReserves = readU64(curveData, 8);
     const virtualSolReserves = readU64(curveData, 16);
@@ -164,13 +155,11 @@ async function getRecentActivity(mint) {
   try {
     const address = new PublicKey(mint);
 
-    const signatures = await connection.getSignaturesForAddress(
+    return await connection.getSignaturesForAddress(
       address,
       { limit: 8 },
       "confirmed"
     );
-
-    return signatures || [];
   } catch (error) {
     console.error("Activity error:", error);
     return [];
@@ -465,8 +454,6 @@ export default function TokenPage({
 
         <main className="token-main-column">
 
-          {/* PRICE CHART */}
-
           <section className="token-section-card token-chart-card">
 
             <div className="token-section-header">
@@ -509,215 +496,153 @@ export default function TokenPage({
 
           </section>
 
-          {/* BONDING CURVE OR DEX MARKET */}
+          {/* ONLY SHOW VERIFIED CURVE OR REAL DEX MARKET */}
 
-          <section className="token-section-card">
+          {hasPumpCurve && (
+            <section className="token-section-card">
 
-            <div className="token-section-header">
-              <div>
-                <h2>
-                  {hasPumpCurve
-                    ? "Bonding curve"
-                    : "Market information"}
-                </h2>
-
-                <p>
-                  {hasPumpCurve
-                    ? "On-chain launch progress"
-                    : "Decentralized exchange market"}
-                </p>
+              <div className="token-section-header">
+                <div>
+                  <h2>Bonding curve</h2>
+                  <p>On-chain launch progress</p>
+                </div>
               </div>
 
-              <span className="token-live-indicator">
-                <span />
-                Live
-              </span>
-            </div>
+              <div className="token-curve-status">
 
-            {hasPumpCurve ? (
+                {isGraduated ? (
+                  <>
+                    <CheckCircle2 size={18} />
+                    <strong>Graduated</strong>
+                    <span>Bonding curve completed</span>
+                  </>
+                ) : (
+                  <>
+                    <Activity size={18} />
+                    <strong>Bonding curve active</strong>
+                    <span>Trading on the launch curve</span>
+                  </>
+                )}
 
-              <>
-                <div className="token-curve-status">
+              </div>
 
-                  {isGraduated ? (
-                    <>
-                      <CheckCircle2 size={18} />
-                      <strong>Graduated</strong>
-                      <span>
-                        Bonding curve completed
-                      </span>
-                    </>
-                  ) : (
-                    <>
-                      <Activity size={18} />
-                      <strong>Bonding curve active</strong>
-                      <span>
-                        Trading on the launch curve
-                      </span>
-                    </>
-                  )}
+              <div className="token-curve-progress-header">
+                <span>Graduation progress</span>
+                <strong>{curve.progress.toFixed(2)}%</strong>
+              </div>
 
-                </div>
+              <div
+                className="token-curve-track"
+                role="progressbar"
+                aria-valuenow={curve.progress}
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-label="Bonding curve graduation progress"
+              >
+                <div
+                  className="token-curve-fill"
+                  style={{ width: `${curve.progress}%` }}
+                />
+              </div>
 
-                <div className="token-curve-progress-header">
-                  <span>Graduation progress</span>
+              <div className="token-curve-stats">
+
+                <div>
+                  <span>Virtual SOL reserves</span>
                   <strong>
-                    {curve.progress.toFixed(2)}%
+                    {(Number(curve.virtualSolReserves) / 1_000_000_000).toFixed(3)} SOL
                   </strong>
                 </div>
 
-                <div
-                  className="token-curve-track"
-                  role="progressbar"
-                  aria-valuenow={curve.progress}
-                  aria-valuemin={0}
-                  aria-valuemax={100}
-                  aria-label="Bonding curve graduation progress"
-                >
-                  <div
-                    className="token-curve-fill"
-                    style={{
-                      width: `${curve.progress}%`,
-                    }}
-                  />
+                <div>
+                  <span>Real SOL reserves</span>
+                  <strong>
+                    {(Number(curve.realSolReserves) / 1_000_000_000).toFixed(3)} SOL
+                  </strong>
                 </div>
 
-                <div className="token-curve-stats">
-
-                  <div>
-                    <span>Virtual SOL reserves</span>
-                    <strong>
-                      {(
-                        Number(curve.virtualSolReserves) /
-                        1_000_000_000
-                      ).toFixed(3)} SOL
-                    </strong>
-                  </div>
-
-                  <div>
-                    <span>Real SOL reserves</span>
-                    <strong>
-                      {(
-                        Number(curve.realSolReserves) /
-                        1_000_000_000
-                      ).toFixed(3)} SOL
-                    </strong>
-                  </div>
-
-                  <div>
-                    <span>Tokens remaining</span>
-                    <strong>
-                      {(
-                        Number(curve.realTokenReserves) /
-                        1_000_000
-                      ).toLocaleString("en-US", {
-                        maximumFractionDigits: 2,
-                      })}
-                    </strong>
-                  </div>
-
-                  <div>
-                    <span>Total token supply</span>
-                    <strong>
-                      {(
-                        Number(curve.tokenTotalSupply) /
-                        1_000_000
-                      ).toLocaleString("en-US", {
-                        maximumFractionDigits: 0,
-                      })}
-                    </strong>
-                  </div>
-
+                <div>
+                  <span>Tokens remaining</span>
+                  <strong>
+                    {(Number(curve.realTokenReserves) / 1_000_000).toLocaleString("en-US", {
+                      maximumFractionDigits: 2,
+                    })}
+                  </strong>
                 </div>
 
-                {isGraduated && (
-                  <div className="token-graduated-message">
-                    The bonding curve is complete. Trading may
-                    continue through the migrated market.
-                  </div>
-                )}
-
-              </>
-
-            ) : hasDexMarket ? (
-
-              <div className="token-dex-market">
-
-                <div className="token-curve-status">
-                  <BarChart3 size={18} />
-                  <strong>DEX market detected</strong>
-                  <span>{dexName}</span>
+                <div>
+                  <span>Total token supply</span>
+                  <strong>
+                    {(Number(curve.tokenTotalSupply) / 1_000_000).toLocaleString("en-US", {
+                      maximumFractionDigits: 0,
+                    })}
+                  </strong>
                 </div>
 
-                <p className="token-dex-description">
-                  This token has a market pair on a decentralized
-                  exchange. A Pump.fun bonding curve was not
-                  detected, so bonding-curve progress is not
-                  displayed.
-                </p>
+              </div>
 
-                <div className="token-curve-stats">
-
-                  <div>
-                    <span>DEX</span>
-                    <strong>{dexName}</strong>
-                  </div>
-
-                  <div>
-                    <span>Market liquidity</span>
-                    <strong>
-                      {formatCompactUSD(liquidity)}
-                    </strong>
-                  </div>
-
-                  <div>
-                    <span>24h trading volume</span>
-                    <strong>
-                      {formatCompactUSD(volume)}
-                    </strong>
-                  </div>
-
-                  <div>
-                    <span>Token price</span>
-                    <strong>
-                      {formatUSD(price)}
-                    </strong>
-                  </div>
-
-                </div>
-
+              {isGraduated && (
                 <div className="token-graduated-message">
-                  Market trading is available through the
-                  detected DEX pair. This does not establish
-                  whether the token previously graduated from
-                  a bonding curve.
+                  The bonding curve is complete. Trading may
+                  continue through the migrated market.
+                </div>
+              )}
+
+            </section>
+          )}
+
+          {hasDexMarket && !hasPumpCurve && (
+            <section className="token-section-card">
+
+              <div className="token-section-header">
+                <div>
+                  <h2>Market information</h2>
+                  <p>Decentralized exchange market</p>
+                </div>
+              </div>
+
+              <div className="token-curve-status">
+                <BarChart3 size={18} />
+                <strong>DEX market detected</strong>
+                <span>{dexName}</span>
+              </div>
+
+              <div className="token-curve-stats">
+
+                <div>
+                  <span>DEX</span>
+                  <strong>{dexName}</strong>
                 </div>
 
-                <a
-                  className="token-dex-link"
-                  href={`https://dexscreener.com/solana/${pairAddress}`}
-                  target="_blank"
-                  rel="noreferrer"
-                >
-                  <ExternalLink size={15} />
-                  View DEX market
-                </a>
+                <div>
+                  <span>Market liquidity</span>
+                  <strong>{formatCompactUSD(liquidity)}</strong>
+                </div>
+
+                <div>
+                  <span>24h trading volume</span>
+                  <strong>{formatCompactUSD(volume)}</strong>
+                </div>
+
+                <div>
+                  <span>Token price</span>
+                  <strong>{formatUSD(price)}</strong>
+                </div>
 
               </div>
 
-            ) : (
+              <a
+                className="token-dex-link"
+                href={`https://dexscreener.com/solana/${pairAddress}`}
+                target="_blank"
+                rel="noreferrer"
+              >
+                <ExternalLink size={15} />
+                View DEX market
+              </a>
 
-              <div className="token-empty-state">
-                {loading
-                  ? "Loading market information..."
-                  : "No supported bonding curve or DEX market pair was found for this token."}
-              </div>
-
-            )}
-
-          </section>
-
-          {/* TOKEN INFORMATION */}
+            </section>
+          )}
 
           <section className="token-section-card">
 
@@ -756,7 +681,6 @@ export default function TokenPage({
               {curve && (
                 <div className="token-info-row">
                   <span>Bonding curve</span>
-
                   <a
                     href={`https://solscan.io/account/${curve.curveAddress}`}
                     target="_blank"
@@ -771,7 +695,6 @@ export default function TokenPage({
               {pairAddress && (
                 <div className="token-info-row">
                   <span>Market pair</span>
-
                   <a
                     href={`https://dexscreener.com/solana/${pairAddress}`}
                     target="_blank"
@@ -787,8 +710,6 @@ export default function TokenPage({
 
           </section>
 
-          {/* RECENT ACTIVITY */}
-
           <section className="token-section-card">
 
             <div className="token-section-header">
@@ -801,7 +722,6 @@ export default function TokenPage({
             </div>
 
             {activity.length > 0 ? (
-
               <div className="token-activity-list">
 
                 {activity.map((item) => (
@@ -820,10 +740,7 @@ export default function TokenPage({
                       <strong>
                         {shortenAddress(item.signature)}
                       </strong>
-
-                      <span>
-                        {formatDate(item.blockTime)}
-                      </span>
+                      <span>{formatDate(item.blockTime)}</span>
                     </div>
 
                     <ExternalLink size={15} />
@@ -831,20 +748,15 @@ export default function TokenPage({
                 ))}
 
               </div>
-
             ) : (
-
               <div className="token-empty-state">
                 No recent activity available.
               </div>
-
             )}
 
           </section>
 
         </main>
-
-        {/* TRADING PANEL */}
 
         <aside className="token-trade-column">
           <TradePanel
