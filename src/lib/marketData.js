@@ -1,5 +1,6 @@
 
 const API = "https://api.dexscreener.com";
+const PUMP_API = "https://frontend-api-v3.pump.fun";
 
 async function fetchJSON(url) {
   const response = await fetch(url);
@@ -17,7 +18,6 @@ function toNumberOrNull(value) {
   }
 
   const number = Number(value);
-
   return Number.isFinite(number) ? number : null;
 }
 
@@ -61,19 +61,12 @@ function selectBestPairPerMint(pairs = []) {
   const bestPairs = new Map();
 
   for (const pair of pairs) {
-    if (
-      !pair ||
-      typeof pair.mint !== "string" ||
-      !pair.mint
-    ) {
+    if (!pair || typeof pair.mint !== "string" || !pair.mint) {
       continue;
     }
 
     const existing = bestPairs.get(pair.mint);
-
-    const liquidity =
-      toNumberOrNull(pair.liquidity) || 0;
-
+    const liquidity = toNumberOrNull(pair.liquidity) || 0;
     const existingLiquidity =
       toNumberOrNull(existing?.liquidity) || 0;
 
@@ -96,6 +89,30 @@ function uniqueTokens(items = []) {
     seen.add(item.mint);
     return true;
   });
+}
+
+function normalizePumpToken(item) {
+  return {
+    mint: item.mint || item.tokenAddress || null,
+    name: item.name || "Solana token",
+    symbol: item.symbol || "TOKEN",
+    image:
+      item.image_uri ||
+      item.imageUri ||
+      item.image ||
+      item.icon ||
+      null,
+    description: item.description || "",
+    url: item.twitter
+      ? item.twitter
+      : item.website || null,
+    marketCap: toNumberOrNull(
+      item.usd_market_cap ?? item.market_cap_usd
+    ),
+    status: "Pump.fun King of the Hill",
+    createdTimestamp:
+      item.created_timestamp || item.createdTimestamp || null,
+  };
 }
 
 // Secondary image lookup using DexScreener's latest token profiles.
@@ -156,8 +173,6 @@ async function enrichTokenProfiles(items = []) {
     );
   }
 
-  // Only request the secondary profile feed if some tokens
-  // are missing an image in their original data.
   const missingImageItems = validItems.filter(
     (item) => !item.image
   );
@@ -170,12 +185,9 @@ async function enrichTokenProfiles(items = []) {
 
   return validItems.map((item) => {
     const pair = bestPairs.get(item.mint);
-
     const profileImage =
       profileImages.get(item.mint) || null;
 
-    // Prefer trading-pair image, then profile image,
-    // then the original token image.
     const image =
       pair?.image ||
       profileImage ||
@@ -189,7 +201,6 @@ async function enrichTokenProfiles(items = []) {
         symbol: item.symbol || "TOKEN",
         image,
         price: null,
-        marketCap: null,
         volume: null,
         liquidity: null,
         priceChange24h: null,
@@ -203,27 +214,12 @@ async function enrichTokenProfiles(items = []) {
       ...pair,
       ...item,
 
-      name:
-        pair.name ||
-        item.name ||
-        "Solana token",
-
-      symbol:
-        pair.symbol ||
-        item.symbol ||
-        "TOKEN",
-
+      name: pair.name || item.name || "Solana token",
+      symbol: pair.symbol || item.symbol || "TOKEN",
       image,
 
-      description:
-        item.description ||
-        "",
-
-      url:
-        pair.url ||
-        item.url ||
-        null,
-
+      description: item.description || "",
+      url: pair.url || item.url || null,
       pairAddress: pair.pairAddress,
     };
   });
@@ -265,7 +261,6 @@ export async function getTokenMarkets(mint) {
 
 export async function getTokenMarket(mint) {
   const markets = await getTokenMarkets(mint);
-
   return markets[0] || null;
 }
 
@@ -320,28 +315,22 @@ export async function getLatestBoostedTokens() {
   return enrichTokenProfiles(tokens);
 }
 
+// Trending source: Pump.fun King of the Hill.
+// DexScreener is still used to enrich prices and market information.
 export async function getTopBoostedTokens() {
   const data = await fetchJSON(
-    `${API}/token-boosts/top/v1`
+    `${PUMP_API}/coins/king-of-the-hill?includeNsfw=false`
   );
 
-  const tokens = (Array.isArray(data) ? data : [])
-    .filter(
-      (item) =>
-        item.chainId === "solana" &&
-        item.tokenAddress
-    )
-    .map((item) => ({
-      mint: item.tokenAddress,
-      name: "Solana token",
-      symbol: "TOKEN",
-      image: item.icon || null,
-      description: item.description || "",
-      boostAmount: Number(item.amount) || 0,
-      totalBoostAmount: Number(item.totalAmount) || 0,
-      url: item.url || null,
-      status: "Top boosted",
-    }));
+  const pumpTokens = Array.isArray(data)
+    ? data
+    : data
+      ? [data]
+      : [];
+
+  const tokens = pumpTokens
+    .map(normalizePumpToken)
+    .filter((item) => item.mint);
 
   return enrichTokenProfiles(tokens);
 }
