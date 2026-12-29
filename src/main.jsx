@@ -12,7 +12,7 @@ import "./style.css";
 import "@solana/wallet-adapter-react-ui/styles.css";
 
 const network =
-  "https://mainnet.helius-rpc.com/?api-key=YOUR_HELIUS_API_KEY";
+  "https://mainnet.helius-rpc.com/?api-key=73b8b680-e067-4043-b9e7-d359233daf94";
 
 const wallets = [new PhantomWalletAdapter()];
 
