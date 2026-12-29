@@ -1,5 +1,5 @@
 
-import { useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
   ArrowLeft,
   Copy,
@@ -7,16 +7,104 @@ import {
   TrendingUp,
   Users,
   Activity,
+  RefreshCw,
+  AlertCircle,
 } from "lucide-react";
 import TradePanel from "./TradePanel";
+import { getTokenMarket } from "../lib/marketData";
 
 function shortenAddress(address) {
   if (!address) return "Not available";
   return `${address.slice(0, 6)}...${address.slice(-6)}`;
 }
 
+function formatUSD(value) {
+  if (value === null || value === undefined || !Number.isFinite(Number(value))) {
+    return "—";
+  }
+
+  const number = Number(value);
+
+  if (number > 0 && number < 0.000001) {
+    return `$${number.toExponential(2)}`;
+  }
+
+  return `$${number.toLocaleString("en-US", {
+    maximumFractionDigits: number < 1 ? 8 : 2,
+  })}`;
+}
+
+function formatCompactUSD(value) {
+  if (value === null || value === undefined || !Number.isFinite(Number(value))) {
+    return "—";
+  }
+
+  return new Intl.NumberFormat("en-US", {
+    style: "currency",
+    currency: "USD",
+    notation: "compact",
+    maximumFractionDigits: 2,
+  }).format(Number(value));
+}
+
+function formatChange(value) {
+  if (value === null || value === undefined || !Number.isFinite(Number(value))) {
+    return "—";
+  }
+
+  const number = Number(value);
+
+  return `${number > 0 ? "+" : ""}${number.toFixed(2)}%`;
+}
+
 export default function TokenPage({ token, onBack }) {
   const [copied, setCopied] = useState(false);
+  const [market, setMarket] = useState(token || null);
+  const [refreshing, setRefreshing] = useState(false);
+  const [marketError, setMarketError] = useState("");
+
+  const mint = token?.mint || token?.address || null;
+
+  const refreshMarket = useCallback(async () => {
+    if (!mint) return;
+
+    setRefreshing(true);
+    setMarketError("");
+
+    try {
+      const result = await getTokenMarket(mint);
+
+      if (result) {
+        setMarket((previous) => ({
+          ...previous,
+          ...result,
+          mint,
+        }));
+      } else {
+        setMarketError("No active trading market was found.");
+      }
+    } catch (error) {
+      setMarketError(
+        error?.message || "Unable to refresh market information."
+      );
+    } finally {
+      setRefreshing(false);
+    }
+  }, [mint]);
+
+  useEffect(() => {
+    setMarket(token || null);
+  }, [token]);
+
+  useEffect(() => {
+    if (!mint) return;
+
+    refreshMarket();
+
+    const interval = setInterval(refreshMarket, 15000);
+
+    return () => clearInterval(interval);
+  }, [mint, refreshMarket]);
 
   if (!token) {
     return (
@@ -28,8 +116,10 @@ export default function TokenPage({ token, onBack }) {
   }
 
   async function copyMint() {
+    if (!mint) return;
+
     try {
-      await navigator.clipboard.writeText(token.mint);
+      await navigator.clipboard.writeText(mint);
       setCopied(true);
       setTimeout(() => setCopied(false), 1800);
     } catch {
@@ -37,7 +127,9 @@ export default function TokenPage({ token, onBack }) {
     }
   }
 
-  const mint = token.mint || token.address;
+  const current = market || token;
+  const priceChange = current.priceChange24h;
+  const isPositive = Number(priceChange) >= 0;
 
   return (
     <main className="token-page">
@@ -51,11 +143,14 @@ export default function TokenPage({ token, onBack }) {
           <section className="token-overview-card">
             <div className="token-overview-heading">
               <div className="token-large-avatar">
-                {token.image ? (
-                  <img src={token.image} alt={token.name || "Token"} />
+                {current.image ? (
+                  <img
+                    src={current.image}
+                    alt={current.name || "Token"}
+                  />
                 ) : (
                   <span>
-                    {(token.symbol || token.name || "?")
+                    {(current.symbol || current.name || "?")
                       .slice(0, 2)
                       .toUpperCase()}
                   </span>
@@ -63,8 +158,8 @@ export default function TokenPage({ token, onBack }) {
               </div>
 
               <div className="token-heading-info">
-                <h1>{token.name || "Unknown token"}</h1>
-                <p>${token.symbol || "TOKEN"}</p>
+                <h1>{current.name || "Unknown token"}</h1>
+                <p>${current.symbol || "TOKEN"}</p>
               </div>
             </div>
 
@@ -77,77 +172,108 @@ export default function TokenPage({ token, onBack }) {
               </button>
             </div>
 
+            <div className="token-live-price">
+              <strong>{formatUSD(current.price)}</strong>
+
+              <span className={isPositive ? "positive" : "negative"}>
+                {formatChange(priceChange)} (24h)
+              </span>
+            </div>
+
             <div className="token-stat-grid">
               <div className="token-stat">
-                <span>Price</span>
-                <strong>
-                  {token.price
-                    ? `$${Number(token.price).toLocaleString()}`
-                    : "—"}
-                </strong>
-              </div>
-
-              <div className="token-stat">
                 <span>Market cap</span>
-                <strong>
-                  {token.marketCap
-                    ? `$${Number(token.marketCap).toLocaleString()}`
-                    : "—"}
-                </strong>
+                <strong>{formatCompactUSD(current.marketCap)}</strong>
               </div>
 
               <div className="token-stat">
                 <span>24h volume</span>
-                <strong>
-                  {token.volume
-                    ? `$${Number(token.volume).toLocaleString()}`
-                    : "—"}
-                </strong>
+                <strong>{formatCompactUSD(current.volume)}</strong>
               </div>
 
               <div className="token-stat">
                 <span>Liquidity</span>
+                <strong>{formatCompactUSD(current.liquidity)}</strong>
+              </div>
+
+              <div className="token-stat">
+                <span>24h buys / sells</span>
                 <strong>
-                  {token.liquidity
-                    ? `$${Number(token.liquidity).toLocaleString()}`
-                    : "—"}
+                  {current.buys24h ?? "—"} / {current.sells24h ?? "—"}
                 </strong>
               </div>
             </div>
+
+            <div className="token-market-refresh">
+              <span>
+                {refreshing ? "Refreshing market data..." : "Market data"}
+              </span>
+
+              <button
+                type="button"
+                onClick={refreshMarket}
+                disabled={refreshing}
+                aria-label="Refresh market data"
+              >
+                <RefreshCw size={16} className={refreshing ? "spin" : ""} />
+              </button>
+            </div>
+
+            {marketError && (
+              <p className="token-market-error" role="status">
+                <AlertCircle size={15} />
+                {marketError}
+              </p>
+            )}
           </section>
 
           <section className="token-chart-card">
             <div className="token-section-heading">
               <div>
                 <h2>Price chart</h2>
-                <p>Market activity</p>
+                <p>Live market information</p>
               </div>
               <TrendingUp size={20} />
             </div>
 
             <div className="token-chart-placeholder">
               <Activity size={30} />
-              <p>Live chart integration is coming next.</p>
-              <span>Price data is not displayed until a market-data source is connected.</span>
+              <p>Historical chart integration is not connected yet.</p>
+              <span>
+                Current market statistics refresh automatically.
+              </span>
             </div>
+
+            {current.url && (
+              <a
+                className="token-external-link"
+                href={current.url}
+                target="_blank"
+                rel="noreferrer"
+              >
+                Open live chart on DexScreener
+                <ExternalLink size={14} />
+              </a>
+            )}
           </section>
 
           <section className="token-info-card">
             <h2>About this token</h2>
+
             <p>
-              {token.description ||
+              {current.description ||
                 "No token description has been provided."}
             </p>
 
             <div className="token-info-links">
-              {token.website && (
-                <a href={token.website} target="_blank" rel="noreferrer">
+              {current.website && (
+                <a href={current.website} target="_blank" rel="noreferrer">
                   Website <ExternalLink size={14} />
                 </a>
               )}
 
-              {token.twitter && (
-                <a href={token.twitter} target="_blank" rel="noreferrer">
+              {current.twitter && (
+                <a href={current.twitter} target="_blank" rel="noreferrer">
                   X <ExternalLink size={14} />
                 </a>
               )}
@@ -159,6 +285,12 @@ export default function TokenPage({ token, onBack }) {
                   rel="noreferrer"
                 >
                   Solscan <ExternalLink size={14} />
+                </a>
+              )}
+
+              {current.url && (
+                <a href={current.url} target="_blank" rel="noreferrer">
+                  DexScreener <ExternalLink size={14} />
                 </a>
               )}
             </div>
@@ -175,8 +307,23 @@ export default function TokenPage({ token, onBack }) {
 
             <div className="token-chart-placeholder">
               <Activity size={28} />
-              <p>Transaction history integration is coming next.</p>
+              <p>Detailed transaction history is not connected yet.</p>
+              <span>
+                Use Solscan to inspect actual on-chain transactions.
+              </span>
             </div>
+
+            {mint && (
+              <a
+                className="token-external-link"
+                href={`https://solscan.io/token/${mint}#transfers`}
+                target="_blank"
+                rel="noreferrer"
+              >
+                View token transfers on Solscan
+                <ExternalLink size={14} />
+              </a>
+            )}
           </section>
         </div>
 
