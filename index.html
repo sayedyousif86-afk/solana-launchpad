@@ -69,6 +69,72 @@
         display: flex;
         flex-direction: column;
       }
+
+      /* Trade percentage controls */
+      .trade-percentage-controls {
+        display: grid;
+        grid-template-columns: repeat(4, 1fr);
+        gap: 8px;
+        margin: 10px 0 16px;
+      }
+
+      .trade-percentage-controls button {
+        padding: 10px 6px;
+        border: 1px solid var(--border-color, #303030);
+        border-radius: 8px;
+        background: transparent;
+        color: inherit;
+        cursor: pointer;
+        font-weight: 600;
+      }
+
+      .trade-percentage-controls button.active {
+        border-color: #16a36a;
+        background: rgba(22, 163, 106, 0.15);
+        color: #20c982;
+      }
+
+      .trade-percentage-controls button:disabled {
+        opacity: 0.5;
+        cursor: not-allowed;
+      }
+
+      /* Token bonding curve status */
+      .token-curve-status {
+        display: flex;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 9px;
+        margin: 15px 0;
+        font-size: 13px;
+      }
+
+      .token-curve-status strong {
+        font-weight: 700;
+      }
+
+      .token-curve-status span {
+        opacity: 0.7;
+      }
+
+      /* Graduated token message */
+      .token-graduated-message {
+        margin-top: 16px;
+        padding: 12px;
+        border-radius: 9px;
+        background: rgba(22, 163, 106, 0.12);
+        color: #20c982;
+        font-size: 13px;
+        line-height: 1.5;
+      }
+
+      /* Trade pending message */
+      .trade-message.pending {
+        display: flex;
+        align-items: flex-start;
+        gap: 9px;
+        line-height: 1.5;
+      }
     </style>
   </head>
 
