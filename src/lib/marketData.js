@@ -11,80 +11,131 @@ async function fetchJSON(url) {
   return response.json();
 }
 
+function toNumberOrNull(value) {
+  if (value === null || value === undefined || value === "") {
+    return null;
+  }
+
+  const number = Number(value);
+
+  return Number.isFinite(number) ? number : null;
+}
+
 function selectSolanaPairs(pairs = []) {
   return pairs
     .filter(
       (pair) =>
-        pair.chainId === "solana" &&
-        pair.baseToken?.address
+        pair?.chainId === "solana" &&
+        typeof pair.baseToken?.address === "string" &&
+        pair.baseToken.address.length > 0
     )
     .sort(
       (a, b) =>
-        (Number(b.liquidity?.usd) || 0) -
-        (Number(a.liquidity?.usd) || 0)
+        (toNumberOrNull(b.liquidity?.usd) || 0) -
+        (toNumberOrNull(a.liquidity?.usd) || 0)
     );
 }
 
 function normalizePair(pair) {
   return {
     chainId: pair.chainId,
-    dexId: pair.dexId,
-    pairAddress: pair.pairAddress,
-    mint: pair.baseToken?.address,
+    dexId: pair.dexId || null,
+    pairAddress: pair.pairAddress || null,
+    mint: pair.baseToken?.address || null,
     name: pair.baseToken?.name || "Unknown token",
     symbol: pair.baseToken?.symbol || "TOKEN",
     image: pair.info?.imageUrl || null,
-    price: Number(pair.priceUsd) || 0,
-    marketCap: Number(pair.marketCap ?? pair.fdv) || 0,
-    volume: Number(pair.volume?.h24) || 0,
-    liquidity: Number(pair.liquidity?.usd) || 0,
-    priceChange24h: Number(pair.priceChange?.h24) || 0,
-    buys24h: Number(pair.txns?.h24?.buys) || 0,
-    sells24h: Number(pair.txns?.h24?.sells) || 0,
+    price: toNumberOrNull(pair.priceUsd),
+    marketCap: toNumberOrNull(
+      pair.marketCap ?? pair.fdv
+    ),
+    volume: toNumberOrNull(pair.volume?.h24),
+    liquidity: toNumberOrNull(pair.liquidity?.usd),
+    priceChange24h: toNumberOrNull(
+      pair.priceChange?.h24
+    ),
+    buys24h: toNumberOrNull(
+      pair.txns?.h24?.buys
+    ),
+    sells24h: toNumberOrNull(
+      pair.txns?.h24?.sells
+    ),
     pairCreatedAt: pair.pairCreatedAt || null,
     url: pair.url || null,
   };
 }
 
+// Receives normalized pairs and selects the most liquid
+// market for each token mint.
 function selectBestPairPerMint(pairs = []) {
   const bestPairs = new Map();
 
-  for (const pair of selectSolanaPairs(pairs)) {
-    const mint = pair.baseToken.address;
-    const existing = bestPairs.get(mint);
+  for (const pair of pairs) {
+    if (
+      !pair ||
+      typeof pair.mint !== "string" ||
+      !pair.mint
+    ) {
+      continue;
+    }
 
-    const liquidity = Number(pair.liquidity?.usd) || 0;
-    const existingLiquidity = Number(existing?.liquidity?.usd) || 0;
+    const existing = bestPairs.get(pair.mint);
+
+    const liquidity =
+      toNumberOrNull(pair.liquidity) || 0;
+
+    const existingLiquidity =
+      toNumberOrNull(existing?.liquidity) || 0;
 
     if (!existing || liquidity > existingLiquidity) {
-      bestPairs.set(mint, pair);
+      bestPairs.set(pair.mint, pair);
     }
   }
 
   return bestPairs;
 }
 
+function uniqueTokens(items = []) {
+  const seen = new Set();
+
+  return items.filter((item) => {
+    if (!item?.mint || seen.has(item.mint)) {
+      return false;
+    }
+
+    seen.add(item.mint);
+    return true;
+  });
+}
+
 async function enrichTokenProfiles(items = []) {
-  const validItems = items.filter(
-    (item) =>
-      item &&
-      typeof item.mint === "string" &&
-      item.mint.trim()
+  const validItems = uniqueTokens(
+    items.filter(
+      (item) =>
+        item &&
+        typeof item.mint === "string" &&
+        item.mint.trim()
+    )
   );
 
   if (!validItems.length) return [];
 
-  const uniqueMints = [
-    ...new Set(validItems.map((item) => item.mint)),
-  ].slice(0, 30);
+  const uniqueMints = validItems
+    .map((item) => item.mint)
+    .slice(0, 30);
 
   let bestPairs = new Map();
 
   try {
+    // getTokenPairs already returns normalized pairs.
     const pairs = await getTokenPairs(uniqueMints);
+
     bestPairs = selectBestPairPerMint(pairs);
   } catch (error) {
-    console.warn("Unable to enrich token market information:", error);
+    console.warn(
+      "Unable to enrich token market information:",
+      error
+    );
   }
 
   return validItems.map((item) => {
@@ -110,26 +161,34 @@ async function enrichTokenProfiles(items = []) {
     return {
       ...pair,
       ...item,
+
+      // Prefer actual trading-pair information over
+      // placeholder profile names and symbols.
       name:
         pair.name ||
         item.name ||
         "Solana token",
+
       symbol:
         pair.symbol ||
         item.symbol ||
         "TOKEN",
+
       image:
         item.image ||
         pair.image ||
         null,
+
       description:
         item.description ||
-        pair.description ||
         "",
+
       url:
         pair.url ||
         item.url ||
         null,
+
+      pairAddress: pair.pairAddress,
     };
   });
 }
@@ -143,7 +202,13 @@ export async function searchTokens(query) {
     `${API}/latest/dex/search?q=${encodeURIComponent(value)}`
   );
 
-  return selectSolanaPairs(data.pairs || []).map(normalizePair);
+  const normalizedPairs = selectSolanaPairs(
+    data.pairs || []
+  ).map(normalizePair);
+
+  return Array.from(
+    selectBestPairPerMint(normalizedPairs).values()
+  );
 }
 
 export async function getTokenMarkets(mint) {
@@ -155,11 +220,16 @@ export async function getTokenMarkets(mint) {
     `${API}/token-pairs/v1/solana/${encodeURIComponent(mint)}`
   );
 
-  return selectSolanaPairs(data || []).map(normalizePair);
+  const normalizedPairs = selectSolanaPairs(
+    Array.isArray(data) ? data : []
+  ).map(normalizePair);
+
+  return normalizedPairs;
 }
 
 export async function getTokenMarket(mint) {
   const markets = await getTokenMarkets(mint);
+
   return markets[0] || null;
 }
 
@@ -176,7 +246,7 @@ export async function getLatestProfiles() {
     )
     .map((item) => ({
       mint: item.tokenAddress,
-      name: item.description || "Solana token",
+      name: "Solana token",
       symbol: "TOKEN",
       image: item.icon || null,
       description: item.description || "",
@@ -201,7 +271,7 @@ export async function getLatestBoostedTokens() {
     )
     .map((item) => ({
       mint: item.tokenAddress,
-      name: item.description || "Solana token",
+      name: "Solana token",
       symbol: "TOKEN",
       image: item.icon || null,
       description: item.description || "",
@@ -227,7 +297,7 @@ export async function getTopBoostedTokens() {
     )
     .map((item) => ({
       mint: item.tokenAddress,
-      name: item.description || "Solana token",
+      name: "Solana token",
       symbol: "TOKEN",
       image: item.icon || null,
       description: item.description || "",
@@ -263,5 +333,11 @@ export async function getTokenPairs(mints) {
       .join(",")}`
   );
 
-  return selectSolanaPairs(data || []).map(normalizePair);
+  const normalizedPairs = selectSolanaPairs(
+    Array.isArray(data) ? data : []
+  ).map(normalizePair);
+
+  return Array.from(
+    selectBestPairPerMint(normalizedPairs).values()
+  );
 }
