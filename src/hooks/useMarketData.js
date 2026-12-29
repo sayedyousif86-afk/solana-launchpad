@@ -1,4 +1,3 @@
-
 import {
   useCallback,
   useEffect,
@@ -13,7 +12,9 @@ import {
   getTopBoostedTokens,
 } from "../lib/marketData";
 
-import { getPumpCurveStatuses } from "../lib/pumpCurve";
+import {
+  getPumpCurveStatuses,
+} from "../lib/pumpCurve";
 
 const GRADUATION_THRESHOLD = 70;
 
@@ -22,10 +23,14 @@ export default function useMarketData() {
   const [latestProfiles, setLatestProfiles] = useState([]);
   const [latestBoosted, setLatestBoosted] = useState([]);
   const [topBoosted, setTopBoosted] = useState([]);
-  const [graduatingTokens, setGraduatingTokens] = useState([]);
+
+  const [graduatingTokens, setGraduatingTokens] =
+    useState([]);
+
+  const [graduationLoading, setGraduationLoading] =
+    useState(true);
 
   const [loading, setLoading] = useState(true);
-  const [graduationLoading, setGraduationLoading] = useState(false);
   const [searching, setSearching] = useState(false);
   const [error, setError] = useState("");
 
@@ -37,62 +42,104 @@ export default function useMarketData() {
       const requestId = ++graduationRequest.current;
 
       const candidates = [
-        ...new Map(
-          [...latest, ...top]
-            .filter((token) => token?.mint)
-            .map((token) => [token.mint, token])
-        ).values(),
+        ...(Array.isArray(latest) ? latest : []),
+        ...(Array.isArray(top) ? top : []),
+      ];
+
+      const uniqueTokens = new Map();
+
+      candidates.forEach((token) => {
+        const mint =
+          token?.mint ||
+          token?.address ||
+          token?.tokenAddress;
+
+        if (
+          typeof mint === "string" &&
+          mint.trim()
+        ) {
+          uniqueTokens.set(mint.trim(), {
+            ...token,
+            mint: mint.trim(),
+          });
+        }
+      });
+
+      const candidateTokens = [
+        ...uniqueTokens.values(),
       ].slice(0, 100);
 
-      if (!candidates.length) {
-        setGraduatingTokens([]);
-        setGraduationLoading(false);
+      if (!candidateTokens.length) {
+        if (requestId === graduationRequest.current) {
+          setGraduatingTokens([]);
+          setGraduationLoading(false);
+        }
+
         return [];
       }
 
       setGraduationLoading(true);
 
       try {
-        const curves = await getPumpCurveStatuses(
-          candidates.map((token) => token.mint)
+        const statuses = await getPumpCurveStatuses(
+          candidateTokens.map((token) => token.mint)
         );
 
-        if (requestId !== graduationRequest.current) return [];
+        if (requestId !== graduationRequest.current) {
+          return [];
+        }
 
         const tokenMap = new Map(
-          candidates.map((token) => [token.mint, token])
+          candidateTokens.map((token) => [
+            token.mint,
+            token,
+          ])
         );
 
-        const verified = curves
+        const verifiedTokens = statuses
           .filter(
             (curve) =>
               curve.complete ||
               curve.progress >= GRADUATION_THRESHOLD
           )
-          .map((curve) => ({
-            ...tokenMap.get(curve.mint),
-            ...curve,
-            graduated: curve.complete,
-            graduationProgress: curve.progress,
-            status: curve.complete
-              ? "Graduated"
-              : "Approaching graduation",
-            description: curve.complete
-              ? "Pump.fun bonding curve completion verified on-chain."
-              : `${curve.progress.toFixed(2)}% of the Pump.fun bonding curve completed.`,
-          }))
-          .sort((a, b) => {
-            if (a.graduated !== b.graduated) {
-              return a.graduated ? 1 : -1;
-            }
+          .map((curve) => {
+            const original = tokenMap.get(curve.mint);
 
-            return b.graduationProgress - a.graduationProgress;
+            if (!original) return null;
+
+            return {
+              ...original,
+              address: curve.mint,
+              mint: curve.mint,
+              curveAddress: curve.curveAddress,
+              graduationProgress: curve.progress,
+              graduated: curve.complete,
+              bondingCurveComplete: curve.complete,
+              realTokenReserves:
+                curve.realTokenReserves,
+              realSolReserves:
+                curve.realSolReserves,
+            };
+          })
+          .filter(Boolean)
+          .sort((a, b) => {
+            if (a.graduated && !b.graduated) return 1;
+            if (!a.graduated && b.graduated) return -1;
+
+            return (
+              Number(b.graduationProgress) -
+              Number(a.graduationProgress)
+            );
           });
 
-        setGraduatingTokens(verified);
-        return verified;
+        setGraduatingTokens(verifiedTokens);
+
+        return verifiedTokens;
       } catch (err) {
-        console.error("Graduation tracking error:", err);
+        console.error(
+          "Graduation tracker error:",
+          err
+        );
 
         if (requestId === graduationRequest.current) {
           setGraduatingTokens([]);
@@ -120,21 +167,20 @@ export default function useMarketData() {
 
     const [profiles, latest, top] = results;
 
-    const latestData =
-      latest.status === "fulfilled" ? latest.value : [];
-
-    const topData =
-      top.status === "fulfilled" ? top.value : [];
+    let latestData = [];
+    let topData = [];
 
     if (profiles.status === "fulfilled") {
       setLatestProfiles(profiles.value);
     }
 
     if (latest.status === "fulfilled") {
+      latestData = latest.value;
       setLatestBoosted(latestData);
     }
 
     if (top.status === "fulfilled") {
+      topData = top.value;
       setTopBoosted(topData);
     }
 
@@ -150,11 +196,10 @@ export default function useMarketData() {
 
     setLoading(false);
 
-    if (latest.status === "fulfilled" || top.status === "fulfilled") {
-      await loadGraduatingTokens(latestData, topData);
-    } else {
-      setGraduatingTokens([]);
-    }
+    await loadGraduatingTokens(
+      latestData,
+      topData
+    );
   }, [loadGraduatingTokens]);
 
   const search = useCallback(async (query) => {
@@ -180,7 +225,10 @@ export default function useMarketData() {
       return results;
     } catch (err) {
       if (requestId === searchRequest.current) {
-        setError(err?.message || "Token search failed.");
+        setError(
+          err?.message || "Token search failed."
+        );
+
         setTokens([]);
       }
 
@@ -205,8 +253,13 @@ export default function useMarketData() {
 
   useEffect(() => {
     loadDiscovery();
+  }, [loadDiscovery]);
 
-    // Recheck verified bonding curves every 30 seconds.
+  useEffect(() => {
+    if (!latestBoosted.length && !topBoosted.length) {
+      return;
+    }
+
     const interval = setInterval(() => {
       loadGraduatingTokens(
         latestBoosted,
@@ -215,7 +268,11 @@ export default function useMarketData() {
     }, 30000);
 
     return () => clearInterval(interval);
-  }, [loadDiscovery, loadGraduatingTokens, latestBoosted, topBoosted]);
+  }, [
+    latestBoosted,
+    topBoosted,
+    loadGraduatingTokens,
+  ]);
 
   return {
     tokens,
