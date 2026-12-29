@@ -1,1616 +1,2149 @@
-import React, { useEffect, useMemo, useState } from "react";
-import {
-  useWallet,
-  useConnection,
-} from "@solana/wallet-adapter-react";
-import { WalletMultiButton } from "@solana/wallet-adapter-react-ui";
-import { Keypair, VersionedTransaction } from "@solana/web3.js";
+@import url("https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700;800&display=swap");
 
-import {
-  Search, Plus, TrendingUp, Clock3, Flame, Menu, X,
-  ArrowUpRight, ArrowDownRight, Rocket, Wallet, ImagePlus,
-  ShieldCheck, RefreshCw, AlertCircle,
-  LoaderCircle, BarChart3,
-} from "lucide-react";
+:root {
+  font-family: "DM Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  color: #ffffff;
+  background: #050806;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
 
-import useMarketData from "./hooks/useMarketData";
-import TokenPage from "./components/TokenPage";
-
-const NAV_ITEMS = [
-  { id: "trending", label: "Trending", icon: Flame },
-  { id: "new", label: "New tokens", icon: Clock3 },
-  { id: "graduating", label: "Graduating", icon: Rocket },
-  { id: "create", label: "Create token", icon: Plus },
-  { id: "portfolio", label: "Portfolio", icon: Wallet },
-];
-
-const API_BASE_URL = "https://solana-launchpad.sayedyousif86.workers.dev";
-const INITIAL_BUY_SOL = 0.001;
-const PRIORITY_FEE_SOL = 0.0005;
-
-function shortenAddress(address) {
-  if (!address) return "Not available";
-  return `${address.slice(0, 6)}...${address.slice(-6)}`;
+  --bg: #050806;
+  --surface: #0b100d;
+  --card: #101713;
+  --border: #202c24;
+  --text: #ffffff;
+  --muted: #929d95;
+  --purple: #16e36a;
+  --green: #16e36a;
+  --red: #ff647c;
 }
 
-function hasNumericValue(value) {
-  return value !== null && value !== undefined &&
-    value !== "" && Number.isFinite(Number(value));
+* {
+  box-sizing: border-box;
 }
 
-function getNumericValue(...values) {
-  for (const value of values) {
-    if (value === null || value === undefined || value === "") continue;
-
-    if (typeof value === "object") {
-      const nested = value.h24 ?? value.H24 ?? value.usd ??
-        value.value ?? value.amount;
-
-      if (nested !== undefined && nested !== null) {
-        const number = Number(nested);
-        if (Number.isFinite(number)) return number;
-      }
-
-      continue;
-    }
-
-    const number = Number(value);
-    if (Number.isFinite(number)) return number;
-  }
-
-  return null;
+html {
+  min-width: 320px;
+  width: 100%;
+  background: var(--bg);
+  scroll-behavior: smooth;
+  overflow-x: hidden;
 }
 
-function formatUSD(value) {
-  if (!hasNumericValue(value)) return "—";
-
-  const number = Number(value);
-
-  if (number === 0) return "$0";
-
-  if (number < 0.000001) {
-    return `$${number.toFixed(10).replace(/0+$/, "").replace(/\.$/, "")}`;
-  }
-
-  if (number < 0.01) {
-    return `$${number.toFixed(8).replace(/0+$/, "").replace(/\.$/, "")}`;
-  }
-
-  if (number < 1) {
-    return `$${number.toFixed(6).replace(/0+$/, "").replace(/\.$/, "")}`;
-  }
-
-  return number.toLocaleString("en-US", {
-    style: "currency",
-    currency: "USD",
-    maximumFractionDigits: 2,
-  });
+body {
+  margin: 0;
+  min-width: 320px;
+  width: 100%;
+  min-height: 100vh;
+  background: var(--bg);
+  overflow-x: hidden;
 }
 
-function formatCompactUSD(value) {
-  if (!hasNumericValue(value)) return "—";
-
-  const number = Number(value);
-
-  if (number >= 1_000_000_000) {
-    return `$${(number / 1_000_000_000).toFixed(2)}B`;
-  }
-
-  if (number >= 1_000_000) {
-    return `$${(number / 1_000_000).toFixed(2)}M`;
-  }
-
-  if (number >= 1_000) {
-    return `$${(number / 1_000).toFixed(2)}K`;
-  }
-
-  return formatUSD(number);
+#root {
+  width: 100%;
+  min-height: 100vh;
 }
 
-function formatChange(value) {
-  if (!hasNumericValue(value)) return "—";
-
-  const number = Number(value);
-
-  return `${number > 0 ? "+" : ""}${number.toFixed(2)}%`;
+button,
+input,
+textarea,
+select {
+  font: inherit;
 }
 
-function formatTokenAmount(value) {
-  const number = Number(value);
+button {
+  color: inherit;
+}
 
-  if (!Number.isFinite(number)) return "—";
-  if (number === 0) return "0";
+button:focus-visible,
+input:focus-visible,
+textarea:focus-visible,
+select:focus-visible {
+  outline: 2px solid var(--green);
+  outline-offset: 3px;
+}
 
-  if (number >= 1_000_000_000) {
-    return `${(number / 1_000_000_000).toFixed(3).replace(/\.?0+$/, "")}B`;
+.app-shell {
+  width: 100%;
+  max-width: 100%;
+  min-height: 100vh;
+  background: var(--bg);
+  overflow-x: hidden;
+}
+
+.topbar {
+  height: 76px;
+  display: flex;
+  align-items: center;
+  gap: 34px;
+  padding: 0 34px;
+  border-bottom: 1px solid var(--border);
+  background: rgba(5, 8, 6, 0.96);
+  position: sticky;
+  top: 0;
+  z-index: 30;
+  backdrop-filter: blur(16px);
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  min-width: 225px;
+  font-size: 17px;
+  font-weight: 800;
+  letter-spacing: -0.5px;
+  white-space: nowrap;
+  color: #ffffff;
+}
+
+.brand-mark {
+  width: 36px;
+  height: 36px;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  border-radius: 11px;
+  background: var(--green);
+  color: #050806;
+  font-size: 22px;
+  font-weight: 800;
+}
+
+.brand-mark img {
+  width: 100%;
+  height: 100%;
+  display: block;
+  object-fit: contain;
+}
+
+.topbar-search {
+  height: 42px;
+  width: min(440px, 100%);
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 0 14px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--muted);
+}
+
+.topbar-search input {
+  flex: 1;
+  min-width: 0;
+  color: var(--text);
+  background: transparent;
+  border: 0;
+  outline: none;
+  font-size: 13px;
+}
+
+.topbar-search input::placeholder {
+  color: #747f77;
+}
+
+.topbar-search span {
+  font-size: 11px;
+  padding: 3px 6px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  white-space: nowrap;
+}
+
+.topbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 17px;
+  margin-left: auto;
+}
+
+.connection-indicator {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.connection-indicator > span,
+.network-status > span {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #727887;
+}
+
+.connection-indicator.online > span,
+.network-status > span {
+  background: var(--green);
+  box-shadow: 0 0 10px rgba(22, 227, 106, 0.4);
+}
+
+/* ===== Wallet button (improved design) ===== */
+.wallet-adapter-button.wallet-button,
+.wallet-button {
+  height: 42px !important;
+  min-height: 42px !important;
+  padding: 0 18px !important;
+  border-radius: 11px !important;
+  border: 1px solid transparent !important;
+  background: linear-gradient(135deg, #16e36a 0%, #0fc45a 100%) !important;
+  color: #050806 !important;
+  font-family: inherit !important;
+  font-size: 13px !important;
+  font-weight: 800 !important;
+  letter-spacing: -0.2px !important;
+  box-shadow: 0 4px 18px rgba(22, 227, 106, 0.25) !important;
+  transition: all 0.22s ease !important;
+}
+
+.wallet-adapter-button.wallet-button:hover,
+.wallet-button:hover {
+  background: linear-gradient(135deg, #38f17f 0%, #16e36a 100%) !important;
+  transform: translateY(-1px) !important;
+  box-shadow: 0 6px 22px rgba(22, 227, 106, 0.35) !important;
+}
+
+/* Connected state – cleaner look */
+.wallet-adapter-button.wallet-button[data-connected="true"],
+.wallet-adapter-button.wallet-button:has(.wallet-adapter-button-start-icon) {
+  background: #111a14 !important;
+  color: #e8f5ec !important;
+  border: 1px solid rgba(22, 227, 106, 0.35) !important;
+  box-shadow: none !important;
+}
+
+.wallet-adapter-button.wallet-button[data-connected="true"]:hover,
+.wallet-adapter-button.wallet-button:has(.wallet-adapter-button-start-icon):hover {
+  background: #162019 !important;
+  border-color: rgba(22, 227, 106, 0.55) !important;
+  transform: translateY(-1px) !important;
+}
+
+.mobile-menu-button {
+  display: none;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  padding: 7px;
+}
+
+.main-layout {
+  display: flex;
+  width: 100%;
+  min-width: 0;
+  min-height: calc(100vh - 76px);
+}
+
+.sidebar {
+  width: 245px;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 27px 17px;
+  border-right: 1px solid var(--border);
+  background: #080d0a;
+}
+
+.sidebar-label {
+  padding: 0 12px;
+  margin: 3px 0 13px;
+  color: #707b73;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 1.5px;
+}
+
+.nav-item {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  width: 100%;
+  min-height: 46px;
+  padding: 0 13px;
+  margin-bottom: 5px;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  background: transparent;
+  color: #a3ada5;
+  font-size: 13px;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+  transition: 0.2s ease;
+}
+
+.nav-item:hover {
+  background: #131c16;
+  color: white;
+}
+
+.nav-item.active {
+  color: var(--green);
+  border-color: rgba(22, 227, 106, 0.2);
+  background: rgba(22, 227, 106, 0.1);
+}
+
+.sidebar-divider {
+  height: 1px;
+  background: var(--border);
+  margin: 23px 0;
+}
+
+.network-card {
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+}
+
+.network-status {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  color: #e5e8ef;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.network-card small {
+  display: block;
+  margin-top: 9px;
+  color: var(--muted);
+  font-size: 10px;
+}
+
+.sidebar-bottom {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  margin-top: auto;
+  padding: 14px 9px;
+  border-top: 1px solid var(--border);
+}
+
+.sidebar-bottom-icon {
+  width: 34px;
+  height: 34px;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  border-radius: 9px;
+  color: var(--green);
+  background: rgba(22, 227, 106, 0.1);
+}
+
+.sidebar-bottom strong,
+.sidebar-bottom span {
+  display: block;
+}
+
+.sidebar-bottom strong {
+  font-size: 11px;
+}
+
+.sidebar-bottom span {
+  margin-top: 4px;
+  color: var(--muted);
+  font-size: 10px;
+}
+
+.content {
+  flex: 1;
+  min-width: 0;
+  max-width: 1600px;
+  margin: 0 auto;
+  padding: 25px 36px 30px;
+}
+
+.network-banner {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 11px 14px;
+  margin-bottom: 31px;
+  border: 1px solid rgba(22, 227, 106, 0.16);
+  border-radius: 8px;
+  background: rgba(22, 227, 106, 0.06);
+  color: var(--green);
+  font-size: 11px;
+}
+
+.section-heading {
+  margin-bottom: 27px;
+}
+
+.eyebrow {
+  margin-bottom: 9px;
+  color: var(--green);
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 1.5px;
+  text-transform: uppercase;
+}
+
+.section-heading h1 {
+  margin: 0;
+  color: var(--text);
+  font-size: clamp(25px, 3vw, 34px);
+  font-weight: 800;
+  letter-spacing: -1.2px;
+}
+
+.section-heading p {
+  margin: 9px 0 0;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.discovery-tabs {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin-bottom: 16px;
+  overflow-x: auto;
+}
+
+.discovery-tabs button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 38px;
+  padding: 0 14px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  color: #a1aaa3;
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.discovery-tabs button:hover {
+  border-color: rgba(22, 227, 106, 0.45);
+  color: white;
+}
+
+.discovery-tabs button.active {
+  border-color: rgba(22, 227, 106, 0.45);
+  background: rgba(22, 227, 106, 0.1);
+  color: var(--green);
+}
+
+/* ===== Market toolbar (fixes refresh button clash) ===== */
+.market-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  margin-bottom: 18px;
+  padding: 10px 14px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+}
+
+.market-toolbar > span {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.market-refresh-button {
+  min-height: 34px !important;
+  padding: 0 12px !important;
+  border-radius: 8px !important;
+  font-size: 11px !important;
+  gap: 7px !important;
+  flex-shrink: 0;
+}
+
+.market-refresh-button:hover:not(:disabled) {
+  border-color: rgba(22, 227, 106, 0.5);
+  color: var(--green);
+  background: rgba(22, 227, 106, 0.08);
+}
+
+.market-refresh-button:disabled {
+  opacity: 0.5;
+}
+
+.token-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 15px;
+}
+
+.token-card {
+  min-width: 0;
+  padding: 17px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: linear-gradient(145deg, #111a14, #0b100d);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.2s ease, transform 0.2s ease;
+}
+
+.token-card:hover {
+  border-color: rgba(22, 227, 106, 0.5);
+  transform: translateY(-3px);
+}
+
+.token-card-top {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+}
+
+.token-avatar {
+  display: grid;
+  flex-shrink: 0;
+  place-items: center;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 12px;
+  color: white;
+  font-size: 23px;
+  font-weight: 800;
+}
+
+.token-identity {
+  min-width: 0;
+  flex: 1;
+}
+
+.token-identity strong,
+.token-identity span {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.token-identity strong {
+  color: var(--text);
+  font-size: 13px;
+}
+
+.token-identity span {
+  margin-top: 5px;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.change {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 11px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.positive {
+  color: var(--green) !important;
+}
+
+.negative {
+  color: var(--red) !important;
+}
+
+.token-description {
+  min-height: 34px;
+  margin: 17px 0;
+  color: #a0aaa2;
+  font-size: 11px;
+  line-height: 1.6;
+}
+
+.token-card-stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  padding: 13px 0;
+  border-top: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+}
+
+.token-card-stats span,
+.token-card-stats strong {
+  display: block;
+}
+
+.token-card-stats span {
+  margin-bottom: 6px;
+  color: #7f8a81;
+  font-size: 9px;
+}
+
+.token-card-stats strong {
+  color: #e9eee9;
+  font-size: 11px;
+}
+
+.token-card-footer {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 7px;
+  margin-top: 13px;
+}
+
+.token-status {
+  padding: 5px 8px;
+  border-radius: 5px;
+  background: rgba(22, 227, 106, 0.12);
+  color: var(--green);
+  font-size: 9px;
+  font-weight: 700;
+}
+
+.view-token {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--green);
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.all-tokens-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 39px 0 17px;
+}
+
+.all-tokens-heading h2 {
+  margin: 0;
+  font-size: 17px;
+  letter-spacing: -0.3px;
+}
+
+.all-tokens-heading p {
+  margin: 5px 0 0;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.all-tokens-heading > span {
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.table-wrapper {
+  width: 100%;
+  overflow-x: auto;
+  border: 1px solid var(--border);
+  border-radius: 11px;
+  background: var(--surface);
+}
+
+.token-table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.token-table th {
+  padding: 15px 16px;
+  border-bottom: 1px solid var(--border);
+  color: #858f87;
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.token-table td {
+  padding: 13px 16px;
+  border-bottom: 1px solid rgba(32, 44, 36, 0.7);
+  color: #c8d0c9;
+  font-size: 11px;
+}
+
+.token-table tbody tr {
+  cursor: pointer;
+  transition: background 0.15s ease;
+}
+
+.token-table tbody tr:hover {
+  background: #141e17;
+}
+
+.token-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.table-token {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.table-token strong,
+.table-token span {
+  display: block;
+}
+
+.table-token strong {
+  color: var(--text);
+  font-size: 11px;
+}
+
+.table-token span {
+  margin-top: 4px;
+  color: var(--muted);
+  font-size: 10px;
+}
+
+.empty-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-height: 230px;
+  padding: 30px;
+  border: 1px dashed #343f36;
+  border-radius: 12px;
+  color: var(--green);
+  text-align: center;
+}
+
+.empty-state h3 {
+  margin: 16px 0 6px;
+  color: var(--text);
+  font-size: 16px;
+}
+
+.empty-state p {
+  max-width: 440px;
+  overflow-wrap: anywhere;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.create-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) minmax(260px, 0.8fr);
+  align-items: start;
+  gap: 22px;
+}
+
+.create-form-panel,
+.launch-info-panel {
+  min-width: 0;
+  padding: 24px;
+  border: 1px solid var(--border);
+  border-radius: 13px;
+  background: var(--surface);
+}
+
+.create-form {
+  display: flex;
+  flex-direction: column;
+  gap: 19px;
+}
+
+.create-form label {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  color: #e0e8e1;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.create-form input:not([type="file"]),
+.create-form textarea {
+  width: 100%;
+  min-height: 43px;
+  padding: 12px 13px;
+  border: 1px solid #2b3830;
+  border-radius: 8px;
+  outline: none;
+  background: #080d0a;
+  color: var(--text);
+  font-size: 12px;
+  resize: vertical;
+  transition: border-color 0.2s ease;
+}
+
+.create-form input:focus,
+.create-form textarea:focus {
+  border-color: var(--green);
+}
+
+.create-form input::placeholder,
+.create-form textarea::placeholder {
+  color: #656f67;
+}
+
+.upload-box {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 125px;
+  padding: 15px;
+  border: 1px dashed #3b6748;
+  border-radius: 9px;
+  background: rgba(22, 227, 106, 0.045);
+  color: var(--green);
+  cursor: pointer;
+  text-align: center;
+}
+
+.upload-box span {
+  color: #e4ece5;
+  font-size: 11px;
+}
+
+.upload-box small {
+  color: var(--muted);
+  font-size: 10px;
+}
+
+.upload-box input[type="file"] {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.form-divider {
+  height: 1px;
+  background: var(--border);
+}
+
+.form-subheading {
+  margin-bottom: -9px;
+  color: var(--green);
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.primary-button,
+.secondary-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  min-height: 43px;
+  padding: 0 17px;
+  border: 0;
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 800;
+  cursor: pointer;
+  transition: 0.2s ease;
+}
+
+.primary-button {
+  background: var(--green);
+  color: #050806;
+}
+
+.primary-button:hover:not(:disabled) {
+  background: #38f17f;
+  transform: translateY(-1px);
+}
+
+.primary-button:disabled,
+.secondary-button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.secondary-button {
+  border: 1px solid var(--border);
+  background: #172019;
+  color: #e5ece6;
+}
+
+.full-button {
+  width: 100%;
+}
+
+.form-note {
+  margin: -8px 0 0;
+  color: #828d84;
+  font-size: 10px;
+  line-height: 1.6;
+  text-align: center;
+}
+
+.launch-info-panel {
+  background: linear-gradient(155deg, #111c14, #0b100d 65%);
+}
+
+.launch-info-icon {
+  width: 52px;
+  height: 52px;
+  display: grid;
+  place-items: center;
+  border: 1px solid rgba(22, 227, 106, 0.25);
+  border-radius: 14px;
+  background: rgba(22, 227, 106, 0.12);
+  color: var(--green);
+}
+
+.launch-info-panel h2 {
+  margin: 23px 0 9px;
+  font-size: 20px;
+  letter-spacing: -0.5px;
+}
+
+.launch-info-panel > p {
+  margin: 0 0 26px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.7;
+}
+
+.launch-step {
+  display: flex;
+  gap: 13px;
+  padding: 16px 0;
+  border-top: 1px solid var(--border);
+}
+
+.launch-step > span {
+  color: var(--green);
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.launch-step strong {
+  color: #e8eee9;
+  font-size: 11px;
+}
+
+.launch-step p {
+  margin: 5px 0 0;
+  color: var(--muted);
+  font-size: 10px;
+  line-height: 1.5;
+}
+
+.page-content {
+  width: 100%;
+  min-width: 0;
+}
+
+.back-button {
+  margin-bottom: 25px;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--surface);
+  color: var(--green);
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.token-detail-header {
+  display: flex;
+  align-items: center;
+  gap: 17px;
+  margin-bottom: 27px;
+}
+
+.token-detail-header h1 {
+  margin: 0;
+  font-size: 25px;
+}
+
+.token-detail-header p {
+  margin: 6px 0 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.token-detail-header > .change {
+  margin-left: auto;
+}
+
+.detail-stats-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 13px;
+  margin-bottom: 20px;
+}
+
+.stat-card {
+  padding: 18px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+}
+
+.stat-card span,
+.stat-card strong {
+  display: block;
+}
+
+.stat-card span {
+  margin-bottom: 10px;
+  color: var(--muted);
+  font-size: 10px;
+}
+
+.stat-card strong {
+  color: var(--text);
+  font-size: 17px;
+}
+
+.detail-panel,
+.trade-panel {
+  margin-bottom: 17px;
+  padding: 20px;
+  border: 1px solid var(--border);
+  border-radius: 11px;
+  background: var(--surface);
+}
+
+.detail-panel h2,
+.trade-panel h2 {
+  margin: 0;
+  font-size: 15px;
+}
+
+.panel-heading {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.panel-heading span {
+  color: var(--muted);
+  font-size: 10px;
+}
+
+.chart-placeholder {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-height: 250px;
+  margin-top: 17px;
+  border: 1px dashed #343f36;
+  border-radius: 9px;
+  color: var(--green);
+}
+
+.chart-placeholder p {
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.detail-panel > p,
+.trade-panel > p {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.7;
+}
+
+.address-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 17px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: #080d0a;
+}
+
+.address-row > span {
+  color: var(--muted);
+  font-size: 10px;
+  white-space: nowrap;
+}
+
+.address-row code {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--green);
+  font-size: 10px;
+  text-overflow: ellipsis;
+}
+
+.address-row button {
+  display: grid;
+  place-items: center;
+  padding: 5px;
+  border: 0;
+  background: transparent;
+  color: var(--green);
+  cursor: pointer;
+}
+
+.trade-actions {
+  display: flex;
+  gap: 10px;
+  margin-top: 17px;
+}
+
+.trade-actions button {
+  flex: 1;
+}
+
+.app-footer {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  margin-top: 50px;
+  padding-top: 19px;
+  border-top: 1px solid var(--border);
+  color: #777f90;
+  font-size: 10px;
+}
+
+.footer-brand {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-weight: 700;
+  color: #e8eee9;
+}
+
+.footer-logo {
+  width: 22px;
+  height: 22px;
+  object-fit: contain;
+  border-radius: 6px;
+}
+
+/* TOKEN DETAIL PAGE */
+
+.token-page {
+  width: 100%;
+  max-width: 1440px;
+  margin: 0 auto;
+  padding: 24px;
+  color: #ffffff;
+  box-sizing: border-box;
+}
+
+.token-page *,
+.token-page *::before,
+.token-page *::after {
+  box-sizing: border-box;
+}
+
+.token-back-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 38px;
+  margin-bottom: 20px;
+  padding: 0 13px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--green);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: 0.2s ease;
+}
+
+.token-back-button:hover {
+  border-color: var(--green);
+  background: #111a14;
+}
+
+.token-overview-card {
+  padding: 23px;
+  margin-bottom: 20px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: linear-gradient(145deg, #111a14, #0b100d);
+}
+
+.token-overview-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 25px;
+  margin-bottom: 24px;
+}
+
+.token-identity {
+  display: flex;
+  align-items: center;
+  gap: 15px;
+  min-width: 0;
+}
+
+.token-avatar {
+  width: 64px;
+  height: 64px;
+  overflow: hidden;
+  flex-shrink: 0;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 15px;
+  background: #202a23;
+  color: white;
+}
+
+.token-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.token-identity-details {
+  min-width: 0;
+}
+
+.token-symbol {
+  margin: 0;
+  color: var(--text);
+  font-size: 23px;
+  font-weight: 800;
+  letter-spacing: -0.7px;
+  overflow-wrap: anywhere;
+}
+
+.token-mint-copy {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-top: 8px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.token-mint-copy:hover {
+  color: var(--green);
+}
+
+.token-price-block {
+  flex-shrink: 0;
+  text-align: right;
+}
+
+.token-price-label {
+  display: block;
+  margin-bottom: 7px;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.token-live-price {
+  color: white;
+  font-size: clamp(22px, 3vw, 30px);
+  font-weight: 800;
+  letter-spacing: -1px;
+  overflow-wrap: anywhere;
+}
+
+.token-price-change {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 7px;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.token-stat-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.token-stat-card {
+  min-width: 0;
+  padding: 15px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: rgba(5, 8, 6, 0.45);
+}
+
+.token-stat-card span {
+  display: block;
+  margin-bottom: 9px;
+  color: var(--muted);
+  font-size: 10px;
+}
+
+.token-stat-card strong {
+  display: block;
+  color: #f0f5f0;
+  font-size: 16px;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.token-page-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 350px;
+  align-items: start;
+  gap: 20px;
+}
+
+.token-main-column {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  min-width: 0;
+}
+
+.token-trade-column {
+  min-width: 0;
+  position: sticky;
+  top: 96px;
+}
+
+.token-section-card {
+  min-width: 0;
+  padding: 20px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+}
+
+.token-section-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 17px;
+}
+
+.token-section-header h2 {
+  margin: 0;
+  color: var(--text);
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.token-refresh-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: #141c16;
+  color: var(--green);
+  font-size: 10px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: 0.2s ease;
+}
+
+.token-refresh-button:hover {
+  border-color: var(--green);
+  background: #19251c;
+}
+
+.token-chart-embed {
+  width: 100%;
+  height: 560px;
+  display: block;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: #080d0a;
+}
+
+.token-chart-embed iframe {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 0;
+}
+
+.token-empty-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-height: 170px;
+  padding: 25px;
+  border: 1px dashed #343f36;
+  border-radius: 9px;
+  color: var(--muted);
+  text-align: center;
+}
+
+.token-empty-state p {
+  margin: 9px 0 0;
+  font-size: 11px;
+  line-height: 1.6;
+}
+
+.token-live-indicator {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--green);
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.token-live-indicator::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--green);
+  box-shadow: 0 0 9px rgba(22, 227, 106, 0.5);
+}
+
+.token-curve-progress-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.token-curve-progress-header strong {
+  color: #f0f5f0;
+  font-size: 13px;
+}
+
+.token-curve-progress-header span {
+  color: var(--green);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.token-curve-track {
+  width: 100%;
+  height: 10px;
+  overflow: hidden;
+  border-radius: 20px;
+  background: #252f28;
+}
+
+.token-curve-fill {
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, #0ca84a, #16e36a);
+  transition: width 0.4s ease;
+}
+
+.token-curve-stats {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 13px;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.token-info-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.token-info-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 15px;
+  padding: 13px 0;
+  border-bottom: 1px solid rgba(32, 44, 36, 0.75);
+}
+
+.token-info-row:last-child {
+  border-bottom: 0;
+}
+
+.token-info-row > span {
+  flex-shrink: 0;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.token-info-row > strong {
+  min-width: 0;
+  color: #e5ece6;
+  font-size: 11px;
+  font-weight: 600;
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+
+.token-info-address {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  max-width: 100%;
+  color: var(--green);
+  font-size: 10px;
+  overflow-wrap: anywhere;
+}
+
+.token-activity-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.token-activity-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 13px 0;
+  border-bottom: 1px solid rgba(32, 44, 36, 0.75);
+}
+
+.token-activity-row:last-child {
+  border-bottom: 0;
+}
+
+.token-activity-icon {
+  width: 34px;
+  height: 34px;
+  display: grid;
+  flex-shrink: 0;
+  place-items: center;
+  border-radius: 9px;
+  background: rgba(22, 227, 106, 0.1);
+  color: var(--green);
+}
+
+.token-activity-icon.sell {
+  background: rgba(255, 100, 124, 0.1);
+  color: var(--red);
+}
+
+.token-activity-details {
+  flex: 1;
+  min-width: 0;
+}
+
+.token-activity-details strong {
+  display: block;
+  color: #e8eee9;
+  font-size: 11px;
+}
+
+.token-activity-details span {
+  display: block;
+  margin-top: 4px;
+  color: var(--muted);
+  font-size: 10px;
+  overflow-wrap: anywhere;
+}
+
+.token-activity-row > strong {
+  flex-shrink: 0;
+  color: #e8eee9;
+  font-size: 11px;
+  text-align: right;
+}
+
+.token-error {
+  padding: 12px 14px;
+  border: 1px solid rgba(255, 100, 124, 0.25);
+  border-radius: 8px;
+  background: rgba(255, 100, 124, 0.07);
+  color: #ff8295;
+  font-size: 11px;
+  line-height: 1.6;
+}
+
+/* TRADE PANEL */
+
+.trade-panel {
+  width: 100%;
+  min-width: 0;
+  padding: 20px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: linear-gradient(155deg, #111a14, #0b100d);
+}
+
+.trade-panel h2 {
+  margin: 0 0 17px;
+  color: var(--text);
+  font-size: 16px;
+  font-weight: 800;
+}
+
+.trade-panel label {
+  display: block;
+  margin: 15px 0 8px;
+  color: #b3bdb5;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.trade-panel input,
+.trade-panel select {
+  width: 100%;
+  min-width: 0;
+  height: 43px;
+  padding: 0 12px;
+  border: 1px solid #303b33;
+  border-radius: 8px;
+  outline: none;
+  background: #080d0a;
+  color: var(--text);
+  font-size: 12px;
+}
+
+.trade-panel input:focus,
+.trade-panel select:focus {
+  border-color: var(--green);
+}
+
+.trade-panel input::placeholder {
+  color: #656f67;
+}
+
+.trade-panel button {
+  cursor: pointer;
+}
+
+.trade-panel button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.trade-panel .primary-button {
+  width: 100%;
+  min-height: 45px;
+  margin-top: 16px;
+}
+
+.trade-panel .secondary-button {
+  width: 100%;
+}
+
+.trade-panel .trade-actions {
+  display: flex;
+  gap: 9px;
+  margin: 0 0 16px;
+}
+
+.trade-panel .trade-actions button {
+  flex: 1;
+  min-height: 39px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: #141c16;
+  color: #a8b2aa;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.trade-panel .trade-actions button.active,
+.trade-panel .trade-actions button[aria-pressed="true"] {
+  border-color: rgba(22, 227, 106, 0.5);
+  background: rgba(22, 227, 106, 0.13);
+  color: var(--green);
+}
+
+.trade-panel .trade-actions button:hover {
+  border-color: var(--green);
+}
+
+.trade-panel .form-note {
+  margin: 12px 0 0;
+  color: #858f87;
+  font-size: 10px;
+  line-height: 1.6;
+}
+
+.trade-panel .trade-status,
+.trade-panel .trade-message {
+  margin-top: 13px;
+  padding: 11px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: #080d0a;
+  color: #c5cec7;
+  font-size: 11px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+.trade-panel .trade-status.success,
+.trade-panel .trade-message.success {
+  border-color: rgba(22, 227, 106, 0.25);
+  background: rgba(22, 227, 106, 0.07);
+  color: var(--green);
+}
+
+.trade-panel .trade-status.error,
+.trade-panel .trade-message.error {
+  border-color: rgba(255, 100, 124, 0.25);
+  background: rgba(255, 100, 124, 0.07);
+  color: #ff8295;
+}
+
+.trade-panel a {
+  color: var(--green);
+  text-decoration: none;
+}
+
+.trade-panel a:hover {
+  text-decoration: underline;
+}
+
+.trade-panel small {
+  color: var(--muted);
+  font-size: 10px;
+  line-height: 1.6;
+}
+
+.token-trade-column .trade-panel {
+  margin-bottom: 0;
+}
+
+/* Loading spinner for refresh icons */
+.loading-icon {
+  animation: spin 0.9s linear infinite;
+}
+
+@keyframes spin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+/* RESPONSIVE LAYOUT */
+
+@media (max-width: 1150px) {
+  .topbar {
+    gap: 20px;
+    padding: 0 22px;
   }
 
-  if (number >= 1_000_000) {
-    return `${(number / 1_000_000).toFixed(3).replace(/\.?0+$/, "")}M`;
+  .brand {
+    min-width: auto;
   }
 
-  if (number >= 1_000) {
-    return `${(number / 1_000).toFixed(3).replace(/\.?0+$/, "")}K`;
+  .sidebar {
+    width: 215px;
   }
 
-  return number.toLocaleString("en-US", {
-    maximumFractionDigits: 6,
-  });
-}
-
-async function readCreatorAllocation(connection, mintPublicKey, ownerPublicKey) {
-  const [supplyResponse, accountsResponse] = await Promise.all([
-    connection.getTokenSupply(mintPublicKey, "confirmed"),
-    connection.getParsedTokenAccountsByOwner(
-      ownerPublicKey,
-      { mint: mintPublicKey },
-      "confirmed"
-    ),
-  ]);
-
-  const supplyAmount = BigInt(supplyResponse.value.amount);
-  const decimals = supplyResponse.value.decimals;
-
-  let creatorAmount = 0n;
-
-  for (const account of accountsResponse.value) {
-    const amount = account.account.data.parsed.info.tokenAmount.amount;
-    creatorAmount += BigInt(amount);
+  .content {
+    padding: 24px;
   }
 
-  const divisor = 10 ** decimals;
-  const totalSupply = Number(supplyAmount) / divisor;
-  const creatorTokens = Number(creatorAmount) / divisor;
-
-  const ownershipPercentage = supplyAmount > 0n
-    ? Number((creatorAmount * 1_000_000n) / supplyAmount) / 10_000
-    : 0;
-
-  return {
-    totalSupply,
-    creatorTokens,
-    ownershipPercentage,
-    decimals,
-  };
-}
-
-function normalizeToken(token, status = "Market data") {
-  if (!token) return null;
-
-  const address = token.mint || token.address || token.tokenAddress ||
-    token.baseToken?.address || "";
-
-  const name = token.name || token.baseToken?.name || "Unknown token";
-  const symbol = token.symbol || token.baseToken?.symbol || "TOKEN";
-
-  const price = getNumericValue(
-    token.price,
-    token.priceUsd,
-    token.priceUsdValue
-  );
-
-  const marketCap = getNumericValue(
-    token.marketCap,
-    token.fdv,
-    token.fullyDilutedValuation
-  );
-
-  const volume = getNumericValue(
-    token.volume,
-    token.volume24h,
-    token.volume?.h24,
-    token.volume?.H24
-  );
-
-  const change = getNumericValue(
-    token.priceChange24h,
-    token.change,
-    token.priceChange?.h24,
-    token.priceChange?.H24
-  );
-
-  const image = token.image || token.imageUrl || token.icon ||
-    token.info?.imageUrl || token.baseToken?.image ||
-    token.baseToken?.info?.imageUrl || "";
-
-  const liquidity = getNumericValue(
-    token.liquidity,
-    token.liquidityUsd,
-    token.liquidity?.usd
-  );
-
-  return {
-    ...token,
-    address,
-    mint: address,
-    name,
-    symbol,
-    image,
-    price,
-    marketCap,
-    volume,
-    change,
-    priceChange24h: change,
-    liquidity,
-    url: token.url || token.dexUrl || "",
-    status,
-    description: token.description ||
-      "Live market information from available market data.",
-  };
-}
-
-function hasTokenImage(token) {
-  return typeof token?.image === "string" &&
-    token.image.trim().length > 0;
-}
-
-function Logo() {
-  return (
-    <div className="brand">
-      <div className="brand-mark">
-        <img
-          src="/pumpinghub-logo.png"
-          alt="PumpingHub"
-        />
-      </div>
-      <span>PumpingHub</span>
-    </div>
-  );
-}
-
-function SectionTitle({ eyebrow, title, description }) {
-  return (
-    <div className="section-heading">
-      {eyebrow && <div className="eyebrow">{eyebrow}</div>}
-      <h1>{title}</h1>
-      {description && <p>{description}</p>}
-    </div>
-  );
-}
-
-function TokenAvatar({ token, size = 48 }) {
-  const [imageFailed, setImageFailed] = useState(false);
-  const image = token?.image;
-
-  useEffect(() => setImageFailed(false), [image]);
-
-  const initial = (token?.symbol || token?.name || "?")
-    .trim()
-    .slice(0, 1)
-    .toUpperCase();
-
-  return (
-    <div
-      className="token-avatar"
-      style={{
-        width: size,
-        height: size,
-        minWidth: size,
-        minHeight: size,
-        position: "relative",
-        overflow: "hidden",
-        display: "grid",
-        placeItems: "center",
-        flexShrink: 0,
-        borderRadius: "50%",
-        background: "linear-gradient(145deg, #263b35, #111a19)",
-        color: "#a7f3d0",
-        fontWeight: 800,
-      }}
-    >
-      {image && !imageFailed ? (
-        <img
-          key={image}
-          src={image}
-          alt={`${token?.name || "Token"} logo`}
-          loading="lazy"
-          decoding="async"
-          referrerPolicy="no-referrer"
-          onError={() => setImageFailed(true)}
-          style={{
-            position: "absolute",
-            inset: 0,
-            width: "100%",
-            height: "100%",
-            objectFit: "cover",
-            display: "block",
-          }}
-        />
-      ) : (
-        <span style={{ fontSize: size * 0.42 }}>{initial}</span>
-      )}
-    </div>
-  );
-}
-
-function TokenCard({ token, onSelect }) {
-  const hasChange = hasNumericValue(token.change);
-  const positive = hasChange && Number(token.change) >= 0;
-
-  const hasGraduationProgress =
-    token.graduationProgress !== undefined &&
-    Number.isFinite(Number(token.graduationProgress));
-
-  const graduationProgress = hasGraduationProgress
-    ? Math.min(100, Math.max(0, Number(token.graduationProgress)))
-    : 0;
-
-  return (
-    <button
-      className="token-card"
-      onClick={() => onSelect(token)}
-      type="button"
-    >
-      <div className="token-card-top">
-        <TokenAvatar token={token} />
-
-        <div className="token-identity">
-          <strong>{token.name}</strong>
-          <span>${token.symbol}</span>
-        </div>
-
-        {hasChange && (
-          <span className={`change ${positive ? "positive" : "negative"}`}>
-            {positive
-              ? <ArrowUpRight size={14} />
-              : <ArrowDownRight size={14} />}
-            {formatChange(token.change)}
-          </span>
-        )}
-      </div>
-
-      <p className="token-description">{token.description}</p>
-
-      {hasGraduationProgress && (
-        <div className="token-card-graduation">
-          <div className="token-card-graduation-header">
-            <span>
-              {token.graduated
-                ? "Graduated"
-                : "Bonding curve progress"}
-            </span>
-            <strong>{graduationProgress.toFixed(1)}%</strong>
-          </div>
-
-          <div
-            className="token-card-graduation-track"
-            role="progressbar"
-            aria-label="Bonding curve progress"
-            aria-valuenow={graduationProgress}
-            aria-valuemin={0}
-            aria-valuemax={100}
-          >
-            <div
-              className="token-card-graduation-fill"
-              style={{ width: `${graduationProgress}%` }}
-            />
-          </div>
-        </div>
-      )}
-
-      <div className="token-card-stats">
-        <div>
-          <span>Market cap</span>
-          <strong>{formatCompactUSD(token.marketCap)}</strong>
-        </div>
-        <div>
-          <span>24h volume</span>
-          <strong>{formatCompactUSD(token.volume)}</strong>
-        </div>
-        <div>
-          <span>Liquidity</span>
-          <strong>{formatCompactUSD(token.liquidity)}</strong>
-        </div>
-      </div>
-
-      <div className="token-card-footer">
-        <span className="token-status">{token.status}</span>
-        <span className="view-token">
-          View token <ArrowUpRight size={14} />
-        </span>
-      </div>
-    </button>
-  );
-}
-
-function TokenTable({ tokens, onSelect }) {
-  return (
-    <div className="table-wrapper">
-      <table className="token-table">
-        <thead>
-          <tr>
-            <th>Token</th>
-            <th>Price</th>
-            <th>Market cap</th>
-            <th>Volume</th>
-            <th>24h</th>
-            <th>Liquidity</th>
-          </tr>
-        </thead>
-
-        <tbody>
-          {tokens.map((token, index) => {
-            const hasChange = hasNumericValue(token.change);
-            const positive = hasChange && Number(token.change) >= 0;
-
-            return (
-              <tr
-                key={token.address || `${token.symbol}-${index}`}
-                onClick={() => onSelect(token)}
-              >
-                <td>
-                  <div className="table-token">
-                    <TokenAvatar token={token} size={36} />
-                    <div>
-                      <strong>{token.name}</strong>
-                      <span>${token.symbol}</span>
-                    </div>
-                  </div>
-                </td>
-
-                <td>{formatUSD(token.price)}</td>
-                <td>{formatCompactUSD(token.marketCap)}</td>
-                <td>{formatCompactUSD(token.volume)}</td>
-
-                <td className={
-                  hasChange ? positive ? "positive" : "negative" : ""
-                }>
-                  {formatChange(token.change)}
-                </td>
-
-                <td>{formatCompactUSD(token.liquidity)}</td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
-    </div>
-  );
-}
-
-function LoadingState({ message = "Loading market data..." }) {
-  return (
-    <div className="empty-state">
-      <LoaderCircle size={34} className="loading-icon" />
-      <h3>{message}</h3>
-      <p>Please wait while the market data loads.</p>
-    </div>
-  );
-}
-
-function ErrorState({ message, onRetry }) {
-  return (
-    <div className="empty-state">
-      <AlertCircle size={34} />
-      <h3>Market data unavailable</h3>
-      <p>{message}</p>
-
-      <button
-        className="secondary-button"
-        onClick={onRetry}
-        type="button"
-      >
-        <RefreshCw size={16} /> Try again
-      </button>
-    </div>
-  );
-}
-
-async function readApiResponse(response, fallbackMessage) {
-  const text = await response.text();
-  let data;
-
-  try {
-    data = text ? JSON.parse(text) : {};
-  } catch {
-    throw new Error(
-      `${fallbackMessage} The server returned an invalid response.`
-    );
+  .token-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
-  if (!response.ok || data.success === false) {
-    throw new Error(
-      data.error || data.message || fallbackMessage
-    );
+  .token-page-layout {
+    grid-template-columns: minmax(0, 1fr) 320px;
   }
-
-  return data;
 }
 
-function CreateToken() {
-  const { publicKey, connected, sendTransaction } = useWallet();
-  const { connection } = useConnection();
-
-  const [name, setName] = useState("");
-  const [symbol, setSymbol] = useState("");
-  const [description, setDescription] = useState("");
-  const [website, setWebsite] = useState("");
-  const [twitter, setTwitter] = useState("");
-  const [telegram, setTelegram] = useState("");
-  const [image, setImage] = useState(null);
-
-  const [message, setMessage] = useState("");
-  const [launching, setLaunching] = useState(false);
-  const [uploadedData, setUploadedData] = useState(null);
-  const [launchResult, setLaunchResult] = useState(null);
-  const [allocation, setAllocation] = useState(null);
-  const [allocationLoading, setAllocationLoading] = useState(false);
-
-  function resetResult() {
-    setUploadedData(null);
-    setLaunchResult(null);
-    setAllocation(null);
-    setMessage("");
+@media (max-width: 900px) {
+  .token-page-layout {
+    grid-template-columns: 1fr;
   }
 
-  function handleImage(event) {
-    const file = event.target.files?.[0];
-    if (!file) return;
-
-    const allowedTypes = [
-      "image/png",
-      "image/jpeg",
-      "image/webp",
-    ];
-
-    if (!allowedTypes.includes(file.type)) {
-      setMessage("Only PNG, JPG and WEBP images are supported.");
-      setImage(null);
-      setUploadedData(null);
-      setLaunchResult(null);
-      setAllocation(null);
-      event.target.value = "";
-      return;
-    }
-
-    if (file.size > 5 * 1024 * 1024) {
-      setMessage("The image must be smaller than 5 MB.");
-      setImage(null);
-      setUploadedData(null);
-      setLaunchResult(null);
-      setAllocation(null);
-      event.target.value = "";
-      return;
-    }
-
-    setImage(file);
-    resetResult();
+  .token-trade-column {
+    position: static;
+    grid-row: 2;
   }
 
-  async function handleSubmit(event) {
-    event.preventDefault();
-
-    if (launching) return;
-
-    if (!connected || !publicKey) {
-      setMessage("Connect your Phantom wallet first.");
-      return;
-    }
-
-    if (!name.trim() || !symbol.trim()) {
-      setMessage("Enter a token name and symbol.");
-      return;
-    }
-
-    const cleanSymbol = symbol.trim().toUpperCase();
-
-    if (!/^[A-Z0-9]{1,10}$/.test(cleanSymbol)) {
-      setMessage("Symbol must contain 1–10 letters or numbers.");
-      return;
-    }
-
-    if (!image) {
-      setMessage("Choose a token image.");
-      return;
-    }
-
-    if (description.trim().length > 500) {
-      setMessage("Description cannot exceed 500 characters.");
-      return;
-    }
-
-    setLaunching(true);
-    setMessage("Uploading token image and metadata...");
-    setUploadedData(null);
-    setLaunchResult(null);
-    setAllocation(null);
-
-    let mintKeypair = null;
-
-    try {
-      const formData = new FormData();
-
-      formData.append("name", name.trim());
-      formData.append("symbol", cleanSymbol);
-      formData.append("description", description.trim());
-      formData.append("website", website.trim());
-      formData.append("twitter", twitter.trim());
-      formData.append("telegram", telegram.trim());
-      formData.append("image", image);
-
-      const uploadResponse = await fetch(
-        `${API_BASE_URL}/api/token/metadata`,
-        {
-          method: "POST",
-          body: formData,
-        }
-      );
-
-      const uploadResult = await readApiResponse(
-        uploadResponse,
-        "Token metadata upload failed."
-      );
-
-      if (!uploadResult.uri || !uploadResult.imageUrl) {
-        throw new Error(
-          "R2 did not return the image and metadata URLs."
-        );
-      }
-
-      setUploadedData(uploadResult);
-      setMessage("Preparing Solana token creation transaction...");
-
-      mintKeypair = Keypair.generate();
-
-      const buildResponse = await fetch(
-        `${API_BASE_URL}/api/token/build`,
-        {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify({
-            publicKey: publicKey.toBase58(),
-            mint: mintKeypair.publicKey.toBase58(),
-            name: name.trim(),
-            symbol: cleanSymbol,
-            uri: uploadResult.uri,
-            amount: INITIAL_BUY_SOL,
-            denominatedInSol: "true",
-            slippage: 10,
-            priorityFee: PRIORITY_FEE_SOL,
-            pool: "pump",
-          }),
-        }
-      );
-
-      const buildResult = await readApiResponse(
-        buildResponse,
-        "Could not build the token launch transaction."
-      );
-
-      if (!buildResult.transaction) {
-        throw new Error(
-          "The Worker did not return a launch transaction."
-        );
-      }
-
-      let binaryTransaction;
-
-      try {
-        const binary = atob(buildResult.transaction);
-
-        binaryTransaction = Uint8Array.from(
-          binary,
-          (character) => character.charCodeAt(0)
-        );
-      } catch {
-        throw new Error(
-          "The launch provider returned invalid transaction data."
-        );
-      }
-
-      const transaction = VersionedTransaction.deserialize(
-        binaryTransaction
-      );
-
-      const requiredSignerCount =
-        transaction.message.header.numRequiredSignatures;
-
-      const requiredSigners =
-        transaction.message.staticAccountKeys.slice(
-          0,
-          requiredSignerCount
-        );
-
-      const mintIsRequired = requiredSigners.some(
-        (key) => key.equals(mintKeypair.publicKey)
-      );
-
-      const walletIsRequired = requiredSigners.some(
-        (key) => key.equals(publicKey)
-      );
-
-      if (!mintIsRequired || !walletIsRequired) {
-        throw new Error(
-          "Launch transaction signer verification failed. Nothing was submitted."
-        );
-      }
-
-      transaction.sign([mintKeypair]);
-
-      setMessage(
-        "Review and approve the launch transaction in Phantom."
-      );
-
-      const signature = await sendTransaction(
-        transaction,
-        connection,
-        {
-          preflightCommitment: "confirmed",
-          skipPreflight: false,
-          maxRetries: 3,
-        }
-      );
-
-      setMessage(
-        "Transaction submitted. Waiting for Solana confirmation..."
-      );
-
-      const confirmation = await connection.confirmTransaction(
-        signature,
-        "confirmed"
-      );
-
-      if (confirmation.value?.err) {
-        throw new Error(
-          `Solana reported a transaction failure: ${JSON.stringify(
-            confirmation.value.err
-          )}. Check the transaction on Solscan.`
-        );
-      }
-
-      const mintAddress = mintKeypair.publicKey.toBase58();
-
-      setLaunchResult({
-        mint: mintAddress,
-        signature,
-        solscan: `https://solscan.io/token/${mintAddress}`,
-        transactionUrl: `https://solscan.io/tx/${signature}`,
-      });
-
-      setMessage(
-        "Token successfully created on Solana mainnet!"
-      );
-
-      setAllocationLoading(true);
-
-      try {
-        const allocationData = await readCreatorAllocation(
-          connection,
-          mintKeypair.publicKey,
-          publicKey
-        );
-
-        setAllocation(allocationData);
-      } catch (allocationError) {
-        console.error(
-          "Could not read creator allocation:",
-          allocationError
-        );
-
-        setAllocation({
-          error: "Allocation data is not available yet. Refresh the page or check the token on-chain.",
-        });
-      } finally {
-        setAllocationLoading(false);
-      }
-    } catch (error) {
-      const errorMessage =
-        error?.message || "Token launch failed.";
-
-      if (
-        errorMessage.toLowerCase().includes("user rejected") ||
-        errorMessage.toLowerCase().includes("rejected the request")
-      ) {
-        setMessage(
-          "Transaction approval was cancelled in Phantom. No launch was submitted."
-        );
-      } else {
-        setMessage(errorMessage);
-      }
-    } finally {
-      if (mintKeypair) {
-        mintKeypair.secretKey.fill(0);
-        mintKeypair = null;
-      }
-
-      setLaunching(false);
-    }
+  .token-main-column {
+    grid-row: 3;
   }
 
-  return (
-    <div className="create-layout">
-      <div className="create-form-panel">
-        <SectionTitle
-          eyebrow="Launch a project"
-          title="Create a token"
-          description="Upload your token identity and launch it on Solana."
-        />
-
-        <div className="storage-warning">
-          <ShieldCheck size={19} />
-          <div>
-            <strong>Token hosting configured</strong>
-            <p>
-              Token images and metadata are stored in Cloudflare R2
-              and served through HTTPS.
-            </p>
-          </div>
-        </div>
-
-        <form className="create-form" onSubmit={handleSubmit}>
-          <label>
-            Token name
-            <input
-              value={name}
-              onChange={(event) => {
-                setName(event.target.value);
-                resetResult();
-              }}
-              placeholder="Example: Moon Mission"
-              maxLength={32}
-              required
-            />
-          </label>
-
-          <label>
-            Token symbol
-            <input
-              value={symbol}
-              onChange={(event) => {
-                setSymbol(
-                  event.target.value
-                    .toUpperCase()
-                    .replace(/[^A-Z0-9]/g, "")
-                );
-                resetResult();
-              }}
-              placeholder="MOON"
-              maxLength={10}
-              required
-            />
-          </label>
-
-          <label>
-            Description
-            <textarea
-              value={description}
-              onChange={(event) => {
-                setDescription(event.target.value);
-                resetResult();
-              }}
-              placeholder="Describe your project..."
-              rows={4}
-              maxLength={500}
-            />
-          </label>
-
-          <label>
-            Token image
-            <div className="upload-box">
-              <ImagePlus size={24} />
-              <span>
-                {image ? image.name : "Choose an image"}
-              </span>
-              <small>PNG, JPG or WEBP — maximum 5 MB</small>
-              <input
-                type="file"
-                accept="image/png,image/jpeg,image/webp"
-                onChange={handleImage}
-              />
-            </div>
-          </label>
-
-          <div className="form-divider" />
-          <div className="form-subheading">Social links</div>
-
-          <label>
-            Website
-            <input
-              value={website}
-              onChange={(event) => {
-                setWebsite(event.target.value);
-                resetResult();
-              }}
-              placeholder="https://yourwebsite.com"
-            />
-          </label>
-
-          <label>
-            X / Twitter
-            <input
-              value={twitter}
-              onChange={(event) => {
-                setTwitter(event.target.value);
-                resetResult();
-              }}
-              placeholder="https://x.com/yourproject"
-            />
-          </label>
-
-          <label>
-            Telegram
-            <input
-              value={telegram}
-              onChange={(event) => {
-                setTelegram(event.target.value);
-                resetResult();
-              }}
-              placeholder="https://t.me/yourproject"
-            />
-          </label>
-
-          {message && (
-            <div className="create-message" role="status">
-              {launchResult
-                ? <ShieldCheck size={17} />
-                : <AlertCircle size={17} />}
-              <span>{message}</span>
-            </div>
-          )}
-
-          <button
-            className="primary-button full-button"
-            type="submit"
-            disabled={launching || !connected}
-          >
-            {launching ? (
-              <>
-                <LoaderCircle
-                  size={17}
-                  className="loading-icon"
-                />
-                Launching token...
-              </>
-            ) : (
-              <>
-                <Rocket size={17} />
-                Create token on Solana
-              </>
-            )}
-          </button>
-
-          {!connected && (
-            <p className="form-note">
-              Connect your Phantom wallet before launching.
-            </p>
-          )}
-
-          <p className="form-note">
-            Initial buy: {INITIAL_BUY_SOL} SOL.
-            Priority fee: {PRIORITY_FEE_SOL} SOL.
-            Network fees and any additional on-chain costs are extra.
-            Review the transaction and total cost in Phantom before approving.
-          </p>
-
-          {uploadedData && (
-            <div className="storage-warning">
-              <ShieldCheck size={19} />
-              <div>
-                <strong>Metadata uploaded to R2</strong>
-                <p>
-                  <a
-                    href={uploadedData.imageUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                  >
-                    Open token image
-                  </a>
-                </p>
-                <p>
-                  <a
-                    href={uploadedData.uri}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                  >
-                    Open token metadata
-                  </a>
-                </p>
-              </div>
-            </div>
-          )}
-
-          {launchResult && (
-            <>
-              <div className="storage-warning">
-                <ShieldCheck size={19} />
-                <div>
-                  <strong>Token created successfully</strong>
-                  <p>Token address:</p>
-                  <code>{launchResult.mint}</code>
-                  <p>
-                    <a
-                      href={launchResult.solscan}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                    >
-                      View token on Solscan
-                    </a>
-                  </p>
-                  <p>
-                    <a
-                      href={launchResult.transactionUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                    >
-                      View launch transaction
-                    </a>
-                  </p>
-                </div>
-              </div>
-
-              <div className="allocation-panel">
-                <div className="form-subheading">
-                  Your token allocation
-                </div>
-
-                {allocationLoading ? (
-                  <div className="allocation-loading">
-                    <LoaderCircle
-                      size={18}
-                      className="loading-icon"
-                    />
-                    Reading your on-chain token allocation...
-                  </div>
-                ) : allocation?.error ? (
-                  <p className="form-note">{allocation.error}</p>
-                ) : allocation ? (
-                  <div className="allocation-grid">
-                    <div className="allocation-stat">
-                      <span>Total token supply</span>
-                      <strong>
-                        {formatTokenAmount(allocation.totalSupply)}
-                      </strong>
-                    </div>
-
-                    <div className="allocation-stat">
-                      <span>Your wallet tokens</span>
-                      <strong>
-                        {formatTokenAmount(allocation.creatorTokens)}
-                      </strong>
-                    </div>
-
-                    <div className="allocation-stat">
-                      <span>Your ownership</span>
-                      <strong>
-                        {allocation.ownershipPercentage.toFixed(4)}%
-                      </strong>
-                    </div>
-
-                    <div className="allocation-stat">
-                      <span>Initial buy</span>
-                      <strong>{INITIAL_BUY_SOL} SOL</strong>
-                    </div>
-                  </div>
-                ) : null}
-
-                <p className="form-note">
-                  Your wallet allocation is calculated from the token
-                  balance currently held by your connected wallet.
-                  It can change if you buy, sell or transfer tokens.
-                </p>
-              </div>
-            </>
-          )}
-        </form>
-      </div>
-
-      <div className="launch-info-panel">
-        <div className="launch-info-icon">
-          <Rocket size={28} />
-        </div>
-
-        <h2>Your project starts here.</h2>
-
-        <p>
-          Prepare your token identity, upload its metadata and
-          approve the launch transaction through Phantom.
-        </p>
-
-        <div className="launch-step">
-          <span>01</span>
-          <div>
-            <strong>Token details</strong>
-            <p>Name, symbol and description.</p>
-          </div>
-        </div>
-
-        <div className="launch-step">
-          <span>02</span>
-          <div>
-            <strong>Project identity</strong>
-            <p>Image and social links stored in R2.</p>
-          </div>
-        </div>
-
-        <div className="launch-step">
-          <span>03</span>
-          <div>
-            <strong>Launch on Solana</strong>
-            <p>Mint keypair and Phantom transaction approval.</p>
-          </div>
-        </div>
-      </div>
-    </div>
-  );
+  .token-overview-card {
+    grid-row: 1;
+  }
 }
 
-export default function App() {
-  const { publicKey, connected } = useWallet();
+/* MOBILE HEADER: TOP ROW + FULL-WIDTH SEARCH ROW */
 
-  const {
-    tokens: searchResults,
-    latestProfiles,
-    latestBoosted,
-    topBoosted,
-    graduatingTokens: verifiedGraduatingTokens,
-    graduationLoading,
-    loading,
-    searching,
-    error,
-    search: searchMarket,
-    clearSearch,
-    refresh,
-  } = useMarketData();
-
-  const [activePage, setActivePage] = useState("trending");
-  const [selectedToken, setSelectedToken] = useState(null);
-  const [search, setSearch] = useState("");
-  const [mobileMenu, setMobileMenu] = useState(false);
-
-  useEffect(() => {
-    const query = search.trim();
-
-    if (!query) {
-      clearSearch();
-      return;
-    }
-
-    const timer = setTimeout(
-      () => searchMarket(query),
-      450
-    );
-
-    return () => clearTimeout(timer);
-  }, [search, searchMarket, clearSearch]);
-
-  const trendingTokens = useMemo(
-    () => (topBoosted || [])
-      .map((token) => normalizeToken(token, "Top boosted"))
-      .filter((token) => token?.address && hasTokenImage(token)),
-    [topBoosted]
-  );
-
-  const newTokens = useMemo(
-    () => (latestBoosted || [])
-      .map((token) => normalizeToken(token, "Latest boosted"))
-      .filter((token) => token?.address && hasTokenImage(token)),
-    [latestBoosted]
-  );
-
-  const profileTokens = useMemo(
-    () => (latestProfiles || [])
-      .map((token) => normalizeToken(token, "Latest profile"))
-      .filter((token) => token?.address),
-    [latestProfiles]
-  );
-
-  const searchedTokens = useMemo(
-    () => (searchResults || [])
-      .map((token) => normalizeToken(token, "Search result"))
-      .filter((token) => token?.address && hasTokenImage(token)),
-    [searchResults]
-  );
-
-  const graduatingDisplayTokens = useMemo(
-    () =>
-      (verifiedGraduatingTokens || [])
-        .map((token) =>
-          normalizeToken(
-            token,
-            token.graduated
-              ? "Graduated"
-              : `Approaching graduation · ${Number(
-                  token.graduationProgress
-                ).toFixed(1)}%`
-          )
-        )
-        .filter((token) => token?.address && hasTokenImage(token)),
-    [verifiedGraduatingTokens]
-  );
-
-  const currentTokens = useMemo(() => {
-    if (search.trim()) return searchedTokens;
-    if (activePage === "new") return newTokens;
-    if (activePage === "graduating") return graduatingDisplayTokens;
-    return trendingTokens;
-  }, [
-    search,
-    searchedTokens,
-    activePage,
-    newTokens,
-    trendingTokens,
-    graduatingDisplayTokens,
-  ]);
-
-  function navigate(page) {
-    setActivePage(page);
-    setSelectedToken(null);
-    setMobileMenu(false);
+@media (max-width: 760px) {
+  .topbar {
+    width: 100%;
+    height: 108px;
+    min-height: 108px;
+    display: grid;
+    grid-template-columns: 34px minmax(0, 1fr) auto;
+    grid-template-rows: 40px 40px;
+    align-items: center;
+    column-gap: 9px;
+    row-gap: 9px;
+    padding: 9px 12px;
   }
 
-  function openToken(token) {
-    if (!token?.mint && !token?.address) return;
-
-    setSelectedToken(token);
-    setMobileMenu(false);
+  .mobile-menu-button {
+    display: grid;
+    grid-column: 1;
+    grid-row: 1;
+    place-items: center;
+    color: var(--text);
+    padding: 6px;
   }
 
-  function renderDiscoveryPage() {
-    if (selectedToken) {
-      return (
-        <TokenPage
-          token={selectedToken}
-          onBack={() => setSelectedToken(null)}
-        />
-      );
-    }
-
-    if (activePage === "create") {
-      return <CreateToken />;
-    }
-
-    if (activePage === "portfolio") {
-      return (
-        <div className="page-content">
-          <SectionTitle
-            eyebrow="Your wallet"
-            title="Portfolio"
-            description="Your token holdings and wallet activity will appear here."
-          />
-
-          {!connected ? (
-            <div className="empty-state">
-              <Wallet size={36} />
-              <h3>Connect your wallet</h3>
-              <p>
-                Connect a Solana wallet to view your portfolio.
-              </p>
-            </div>
-          ) : (
-            <div className="empty-state">
-              <ShieldCheck size={36} />
-              <h3>Wallet connected</h3>
-              <p>{shortenAddress(publicKey?.toBase58())}</p>
-              <p>Portfolio balances are not connected yet.</p>
-            </div>
-          )}
-        </div>
-      );
-    }
-
-    const isSearching = Boolean(search.trim());
-
-    const heading = isSearching
-      ? {
-          eyebrow: "Market search",
-          title: "Search results",
-          description: `Results for "${search.trim()}".`,
-        }
-      : activePage === "new"
-        ? {
-            eyebrow: "Recently boosted",
-            title: "Latest tokens",
-            description: "Explore recently boosted token profiles.",
-          }
-        : activePage === "graduating"
-          ? {
-              eyebrow: "Verified on-chain progress",
-              title: "Graduating tokens",
-              description:
-                "Pump.fun tokens with verified bonding curves approaching completion or already graduated.",
-            }
-          : null;
-
-    const displayTokens = isSearching
-      ? searchedTokens
-      : currentTokens;
-
-    const isInitialLoading = (
-      activePage === "graduating"
-        ? graduationLoading
-        : loading
-    ) && !isSearching && displayTokens.length === 0;
-
-    return (
-      <div className="page-content">
-        {heading && <SectionTitle {...heading} />}
-
-        {!isSearching && (
-          <div className="discovery-tabs">
-            {[
-              {
-                id: "trending",
-                label: "Trending",
-                icon: Flame,
-              },
-              {
-                id: "new",
-                label: "Latest",
-                icon: Clock3,
-              },
-              {
-                id: "graduating",
-                label: "Graduating",
-                icon: TrendingUp,
-              },
-            ].map((item) => {
-              const Icon = item.icon;
-
-              return (
-                <button
-                  key={item.id}
-                  className={
-                    activePage === item.id ? "active" : ""
-                  }
-                  onClick={() => navigate(item.id)}
-                  type="button"
-                >
-                  <Icon size={16} />
-                  {item.label}
-                </button>
-              );
-            })}
-          </div>
-        )}
-
-        {isSearching && searching && (
-          <div className="market-status">
-            <LoaderCircle size={15} />
-            Searching tokens...
-          </div>
-        )}
-
-        {!isSearching && (
-          <div className="market-toolbar">
-            <span>
-              {displayTokens.length} results
-              {activePage === "graduating"
-                ? " with verified Pump.fun curves"
-                : " with images"}
-            </span>
-
-            <button
-              className="secondary-button market-refresh-button"
-              onClick={refresh}
-              type="button"
-              disabled={loading || graduationLoading}
-            >
-              <RefreshCw size={15} />
-              Refresh
-            </button>
-          </div>
-        )}
-
-        {isInitialLoading ? (
-          <LoadingState
-            message={
-              activePage === "graduating"
-                ? "Checking on-chain bonding curves..."
-                : "Loading market data..."
-            }
-          />
-        ) : error && displayTokens.length === 0 && !isSearching ? (
-          <ErrorState
-            message={error}
-            onRetry={refresh}
-          />
-        ) : displayTokens.length > 0 ? (
-          <>
-            <div className="token-grid">
-              {displayTokens.map((token, index) => (
-                <TokenCard
-                  key={
-                    token.address ||
-                    `${token.symbol}-${index}`
-                  }
-                  token={token}
-                  onSelect={openToken}
-                />
-              ))}
-            </div>
-
-            <div className="all-tokens-heading">
-              <div>
-                <h2>All tokens</h2>
-                <p>
-                  {activePage === "graduating"
-                    ? "Tokens with verified on-chain bonding curve progress"
-                    : "Tokens with available logos and market data"}
-                </p>
-              </div>
-              <span>{displayTokens.length} results</span>
-            </div>
-
-            <TokenTable
-              tokens={displayTokens}
-              onSelect={openToken}
-            />
-          </>
-        ) : (
-          <div className="empty-state">
-            {isSearching
-              ? <Search size={30} />
-              : activePage === "graduating"
-                ? <Rocket size={30} />
-                : <BarChart3 size={30} />}
-
-            <h3>
-              {isSearching
-                ? "No matching tokens with images"
-                : activePage === "graduating"
-                  ? graduationLoading
-                    ? "Checking on-chain bonding curves..."
-                    : "No verified graduating tokens found"
-                  : "No tokens with images available"}
-            </h3>
-
-            <p>
-              {isSearching
-                ? "Try another token name, symbol or mint address."
-                : activePage === "graduating"
-                  ? "No verified Pump.fun curves currently meet the 70% graduation threshold. The tracker checks tokens from the latest and top-boosted feeds."
-                  : "Tokens without available logo images are hidden from this list."}
-            </p>
-          </div>
-        )}
-
-        {!isSearching &&
-          activePage === "trending" &&
-          profileTokens.length > 0 && (
-            <>
-              <div className="all-tokens-heading">
-                <div>
-                  <h2>Latest token profiles</h2>
-                  <p>
-                    Recently updated token profile listings
-                  </p>
-                </div>
-                <span>{profileTokens.length} results</span>
-              </div>
-
-              <div className="token-grid">
-                {profileTokens.slice(0, 6).map((token, index) => (
-                  <TokenCard
-                    key={
-                      token.address ||
-                      `profile-${index}`
-                    }
-                    token={token}
-                    onSelect={openToken}
-                  />
-                ))}
-              </div>
-            </>
-          )}
-      </div>
-    );
+  .brand {
+    grid-column: 2;
+    grid-row: 1;
+    min-width: 0;
+    gap: 7px;
+    font-size: 12px;
+    white-space: nowrap;
   }
 
-  return (
-    <div className="app-shell">
-      <header className="topbar">
-        <button
-          className="mobile-menu-button"
-          onClick={() => setMobileMenu(!mobileMenu)}
-          aria-label="Toggle menu"
-          type="button"
-        >
-          {mobileMenu
-            ? <X size={21} />
-            : <Menu size={21} />}
-        </button>
+  .brand-mark {
+    width: 30px;
+    height: 30px;
+    flex-shrink: 0;
+    font-size: 18px;
+  }
 
-        <Logo />
+  .topbar-actions {
+    grid-column: 3;
+    grid-row: 1;
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 0;
+    margin-left: 0;
+  }
 
-        <div className="topbar-search">
-          <Search size={17} />
+  .connection-indicator {
+    display: none;
+  }
 
-          <input
-            value={search}
-            onChange={(event) => {
-              setSearch(event.target.value);
-              setSelectedToken(null);
-            }}
-            placeholder="Search tokens..."
-          />
+  .wallet-adapter-button.wallet-button,
+  .wallet-button {
+    height: 36px !important;
+    min-height: 36px !important;
+    padding: 0 12px !important;
+    font-size: 11px !important;
+    border-radius: 9px !important;
+    white-space: nowrap;
+  }
 
-          {search ? (
-            <button
-              type="button"
-              onClick={() => setSearch("")}
-              aria-label="Clear search"
-            >
-              <X size={15} />
-            </button>
-          ) : (
-            <span>⌘ K</span>
-          )}
-        </div>
+  .topbar-search {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    display: flex;
+    width: 100%;
+    max-width: none;
+    min-width: 0;
+    height: 40px;
+    margin: 0;
+  }
 
-        <div className="topbar-actions">
-          <WalletMultiButton className="wallet-button" />
-        </div>
-      </header>
+  .topbar-search input {
+    flex: 1;
+    width: 100%;
+    min-width: 0;
+  }
 
-      <div className="main-layout">
-        <aside
-          className={`sidebar ${
-            mobileMenu ? "mobile-open" : ""
-          }`}
-        >
-          <div className="sidebar-label">MENU</div>
+  .main-layout {
+    width: 100%;
+    min-width: 0;
+    min-height: calc(100vh - 108px);
+  }
 
-          {NAV_ITEMS.map((item) => {
-            const Icon = item.icon;
+  .sidebar {
+    position: fixed;
+    top: 108px;
+    bottom: 0;
+    left: 0;
+    z-index: 25;
+    width: 260px;
+    overflow-y: auto;
+    box-shadow: 20px 0 45px rgba(0, 0, 0, 0.4);
+    transform: translateX(-110%);
+    transition: transform 0.25s ease;
+  }
 
-            return (
-              <button
-                key={item.id}
-                className={`nav-item ${
-                  activePage === item.id ? "active" : ""
-                }`}
-                onClick={() => navigate(item.id)}
-                type="button"
-              >
-                <Icon size={19} />
-                <span>{item.label}</span>
-              </button>
-            );
-          })}
+  .sidebar.mobile-open {
+    transform: translateX(0);
+  }
 
-          <div className="sidebar-divider" />
+  .content {
+    display: block;
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+    margin: 0;
+    padding: 17px 14px 25px;
+  }
 
-          <div className="sidebar-label">NETWORK</div>
+  .network-banner {
+    width: 100%;
+    margin-bottom: 25px;
+    font-size: 10px;
+    overflow-wrap: anywhere;
+  }
 
-          <div className="network-card">
-            <div className="network-status">
-              <span />
-              Solana Mainnet
-            </div>
-            <small>Network selection</small>
-          </div>
+  .section-heading h1 {
+    font-size: 26px;
+  }
 
-          <div className="sidebar-bottom">
-            <div className="sidebar-bottom-icon">
-              <ShieldCheck size={18} />
-            </div>
+  .discovery-tabs {
+    width: 100%;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
 
-            <div>
-              <strong>Wallet-first</strong>
-              <span>Your keys stay with you.</span>
-            </div>
-          </div>
-        </aside>
+  .discovery-tabs::-webkit-scrollbar {
+    display: none;
+  }
 
-        <main className="content">
-          {renderDiscoveryPage()}
+  .market-toolbar {
+    flex-wrap: wrap;
+    gap: 10px;
+  }
 
-          <footer className="app-footer">
-            <div className="footer-brand">
-              <img
-                src="/pumpinghub-logo.png"
-                alt="PumpingHub"
-                className="footer-logo"
-              />
-              <span>PumpingHub</span>
-            </div>
-            <span>Built on Solana</span>
-            <span>Wallet-first access</span>
-          </footer>
-        </main>
-      </div>
-    </div>
-  );
+  .token-grid {
+    width: 100%;
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .token-card {
+    width: 100%;
+    min-width: 0;
+  }
+
+  .create-layout {
+    width: 100%;
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .create-form-panel,
+  .launch-info-panel {
+    width: 100%;
+    min-width: 0;
+    padding: 18px;
+  }
+
+  .detail-stats-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .token-detail-header {
+    gap: 12px;
+  }
+
+  .token-detail-header h1 {
+    font-size: 20px;
+  }
+
+  .panel-heading {
+    flex-direction: column;
+  }
+
+  .address-row {
+    flex-wrap: wrap;
+  }
+
+  .address-row code {
+    order: 3;
+    flex-basis: 100%;
+  }
+
+  .app-footer {
+    justify-content: flex-start;
+  }
+
+  /* TOKEN PAGE MOBILE LAYOUT */
+
+  .token-page {
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+    padding: 14px;
+  }
+
+  .token-overview-card {
+    padding: 16px;
+    margin-bottom: 14px;
+  }
+
+  .token-overview-top {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 18px;
+    margin-bottom: 18px;
+  }
+
+  .token-identity {
+    width: 100%;
+  }
+
+  .token-avatar {
+    width: 54px;
+    height: 54px;
+  }
+
+  .token-symbol {
+    font-size: 20px;
+  }
+
+  .token-price-block {
+    width: 100%;
+    text-align: left;
+  }
+
+  .token-live-price {
+    font-size: 26px;
+  }
+
+  .token-stat-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 9px;
+  }
+
+  .token-stat-card {
+    padding: 12px;
+  }
+
+  .token-stat-card strong {
+    font-size: 14px;
+  }
+
+  .token-page-layout {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    width: 100%;
+    min-width: 0;
+  }
+
+  .token-trade-column {
+    position: static;
+    order: 1;
+    width: 100%;
+    min-width: 0;
+  }
+
+  .token-main-column {
+    order: 2;
+    width: 100%;
+    min-width: 0;
+  }
+
+  .token-section-card {
+    width: 100%;
+    min-width: 0;
+    padding: 15px;
+  }
+
+  .token-chart-embed {
+    height: 480px;
+  }
+
+  .token-section-header {
+    align-items: flex-start;
+  }
+
+  .token-curve-stats {
+    font-size: 10px;
+  }
+
+  .token-info-row {
+    gap: 10px;
+  }
+
+  .token-info-row > span,
+  .token-info-row > strong {
+    font-size: 10px;
+  }
+
+  .token-activity-row {
+    gap: 9px;
+  }
+
+  .token-trade-column .trade-panel {
+    width: 100%;
+    padding: 16px;
+  }
+}
+
+@media (max-width: 390px) {
+  .topbar {
+    padding: 9px 8px;
+    column-gap: 6px;
+  }
+
+  .brand {
+    font-size: 11px;
+    gap: 6px;
+  }
+
+  .brand-mark {
+    width: 28px;
+    height: 28px;
+  }
+
+  .wallet-adapter-button.wallet-button,
+  .wallet-button {
+    padding: 0 8px !important;
+    font-size: 10px !important;
+  }
+
+  .content {
+    padding: 17px 12px 25px;
+  }
+
+  .token-card {
+    padding: 14px;
+  }
+
+  .token-card-stats strong {
+    font-size: 10px;
+  }
+
+  .detail-panel,
+  .trade-panel {
+    padding: 15px;
+  }
+
+  .token-page {
+    padding: 11px;
+  }
+
+  .token-overview-card {
+    padding: 13px;
+  }
+
+  .token-stat-card {
+    padding: 10px;
+  }
+
+  .token-stat-card strong {
+    font-size: 12px;
+  }
+
+  .token-chart-embed {
+    height: 440px;
+  }
+
+  .token-section-card {
+    padding: 13px;
+  }
 }
