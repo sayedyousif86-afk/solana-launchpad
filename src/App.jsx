@@ -10,8 +10,6 @@ import {
   Flame,
   Menu,
   X,
-  Copy,
-  ExternalLink,
   ArrowUpRight,
   ArrowDownRight,
   Rocket,
@@ -19,7 +17,6 @@ import {
   ImagePlus,
   ShieldCheck,
   Activity,
-  ChartNoAxesCombined,
   RefreshCw,
   AlertCircle,
   LoaderCircle,
@@ -37,6 +34,11 @@ const NAV_ITEMS = [
   { id: "portfolio", label: "Portfolio", icon: Wallet },
 ];
 
+function shortenAddress(address) {
+  if (!address) return "Not available";
+  return `${address.slice(0, 6)}...${address.slice(-6)}`;
+}
+
 function hasNumericValue(value) {
   return (
     value !== null &&
@@ -44,6 +46,38 @@ function hasNumericValue(value) {
     value !== "" &&
     Number.isFinite(Number(value))
   );
+}
+
+function getNumericValue(...values) {
+  for (const value of values) {
+    if (value === null || value === undefined || value === "") {
+      continue;
+    }
+
+    if (typeof value === "object") {
+      const nested =
+        value.h24 ??
+        value.H24 ??
+        value.usd ??
+        value.value ??
+        value.amount;
+
+      if (nested !== undefined && nested !== null) {
+        const number = Number(nested);
+        if (Number.isFinite(number)) return number;
+      }
+
+      continue;
+    }
+
+    const number = Number(value);
+
+    if (Number.isFinite(number)) {
+      return number;
+    }
+  }
+
+  return null;
 }
 
 function formatUSD(value) {
@@ -100,18 +134,6 @@ function formatChange(value) {
   return `${number > 0 ? "+" : ""}${number.toFixed(2)}%`;
 }
 
-function getNumericValue(...values) {
-  const value = values.find(
-    (item) => item !== null && item !== undefined && item !== ""
-  );
-
-  if (value === undefined) return null;
-
-  const number = Number(value);
-
-  return Number.isFinite(number) ? number : null;
-}
-
 function normalizeToken(token, status = "Market data") {
   if (!token) return null;
 
@@ -125,7 +147,6 @@ function normalizeToken(token, status = "Market data") {
   const name =
     token.name ||
     token.baseToken?.name ||
-    token.description ||
     "Unknown token";
 
   const symbol =
@@ -173,11 +194,6 @@ function normalizeToken(token, status = "Market data") {
     token.liquidity?.usd
   );
 
-  const url =
-    token.url ||
-    token.dexUrl ||
-    "";
-
   return {
     ...token,
     address,
@@ -189,12 +205,12 @@ function normalizeToken(token, status = "Market data") {
     marketCap,
     volume,
     change,
+    priceChange24h: change,
     liquidity,
-    url,
+    url: token.url || token.dexUrl || "",
     status,
     description:
       token.description ||
-      token.baseToken?.name ||
       "Live market information from available market data.",
   };
 }
@@ -280,9 +296,7 @@ function TokenCard({ token, onSelect }) {
         )}
       </div>
 
-      <p className="token-description">
-        {token.description}
-      </p>
+      <p className="token-description">{token.description}</p>
 
       <div className="token-card-stats">
         <div>
@@ -340,7 +354,6 @@ function TokenTable({ tokens, onSelect }) {
                 <td>
                   <div className="table-token">
                     <TokenAvatar token={token} size={36} />
-
                     <div>
                       <strong>{token.name}</strong>
                       <span>${token.symbol}</span>
@@ -352,11 +365,15 @@ function TokenTable({ tokens, onSelect }) {
                 <td>{formatCompactUSD(token.marketCap)}</td>
                 <td>{formatCompactUSD(token.volume)}</td>
 
-                <td className={
-                  hasChange
-                    ? positive ? "positive" : "negative"
-                    : ""
-                }>
+                <td
+                  className={
+                    hasChange
+                      ? positive
+                        ? "positive"
+                        : "negative"
+                      : ""
+                  }
+                >
                   {formatChange(token.change)}
                 </td>
 
@@ -407,30 +424,55 @@ function CreateToken({ walletConnected }) {
   const [twitter, setTwitter] = useState("");
   const [telegram, setTelegram] = useState("");
   const [image, setImage] = useState(null);
+  const [message, setMessage] = useState("");
 
   function handleImage(event) {
     const file = event.target.files?.[0];
 
-    if (file) {
-      setImage(file);
+    if (!file) return;
+
+    const allowedTypes = [
+      "image/png",
+      "image/jpeg",
+      "image/webp",
+    ];
+
+    if (!allowedTypes.includes(file.type)) {
+      setMessage("Only PNG, JPG and WEBP images are supported.");
+      setImage(null);
+      return;
     }
+
+    if (file.size > 5 * 1024 * 1024) {
+      setMessage("The image must be smaller than 5 MB.");
+      setImage(null);
+      return;
+    }
+
+    setImage(file);
+    setMessage("");
   }
 
   function handleSubmit(event) {
     event.preventDefault();
 
     if (!walletConnected) {
-      alert("Connect your Solana wallet first.");
+      setMessage("Connect your Solana wallet first.");
       return;
     }
 
     if (!name.trim() || !symbol.trim()) {
-      alert("Enter a token name and symbol.");
+      setMessage("Enter a token name and symbol.");
       return;
     }
 
-    alert(
-      "Your token details are ready. Actual token creation is not enabled yet."
+    if (!image) {
+      setMessage("Choose a token image.");
+      return;
+    }
+
+    setMessage(
+      "Token creation is not available yet. Permanent image and metadata hosting must be configured before a launch transaction can be built. Your wallet has not been charged."
     );
   }
 
@@ -440,8 +482,20 @@ function CreateToken({ walletConnected }) {
         <SectionTitle
           eyebrow="Launch a project"
           title="Create a token"
-          description="Set up your token details before launching it on Solana."
+          description="Prepare your token information before launching it on Solana."
         />
+
+        <div className="storage-warning">
+          <AlertCircle size={19} />
+          <div>
+            <strong>Token hosting is not configured</strong>
+            <p>
+              Your image and token metadata cannot currently be stored
+              permanently. Token launch is temporarily unavailable.
+              No transaction will be submitted.
+            </p>
+          </div>
+        </div>
 
         <form className="create-form" onSubmit={handleSubmit}>
           <label>
@@ -488,7 +542,7 @@ function CreateToken({ walletConnected }) {
             <div className="upload-box">
               <ImagePlus size={24} />
               <span>{image ? image.name : "Choose an image"}</span>
-              <small>PNG, JPG or WEBP</small>
+              <small>PNG, JPG or WEBP — maximum 5 MB</small>
 
               <input
                 type="file"
@@ -529,14 +583,21 @@ function CreateToken({ walletConnected }) {
             />
           </label>
 
+          {message && (
+            <div className="create-message" role="status">
+              <AlertCircle size={17} />
+              <span>{message}</span>
+            </div>
+          )}
+
           <button className="primary-button full-button" type="submit">
             <Rocket size={17} />
-            Prepare token launch
+            Check launch readiness
           </button>
 
           <p className="form-note">
-            Token creation is not connected yet. A real launch requires
-            wallet approval, network fees and a working launch backend.
+            This form currently prepares information only. It does not
+            upload files, create a token or request a wallet transaction.
           </p>
         </form>
       </div>
@@ -549,8 +610,8 @@ function CreateToken({ walletConnected }) {
         <h2>Your project starts here.</h2>
 
         <p>
-          Create your token identity, add your community links and prepare
-          your launch.
+          Prepare your token identity, project description and community
+          links before launching.
         </p>
 
         <div className="launch-step">
@@ -565,7 +626,7 @@ function CreateToken({ walletConnected }) {
           <span>02</span>
           <div>
             <strong>Project identity</strong>
-            <p>Upload an image and add your links.</p>
+            <p>Image and social links.</p>
           </div>
         </div>
 
@@ -573,7 +634,7 @@ function CreateToken({ walletConnected }) {
           <span>03</span>
           <div>
             <strong>Wallet approval</strong>
-            <p>Review and sign the launch transaction.</p>
+            <p>Review and sign the launch transaction when available.</p>
           </div>
         </div>
       </div>
@@ -651,9 +712,7 @@ export default function App() {
 
   const currentTokens = useMemo(() => {
     if (search.trim()) return searchedTokens;
-
     if (activePage === "new") return newTokens;
-
     if (activePage === "graduating") return [];
 
     return trendingTokens;
@@ -673,7 +732,6 @@ export default function App() {
 
   function openToken(token) {
     if (!token?.mint && !token?.address) {
-      alert("This token does not have a valid mint address.");
       return;
     }
 
@@ -681,17 +739,12 @@ export default function App() {
     setMobileMenu(false);
   }
 
-  function goBackToDiscovery() {
-    setSelectedToken(null);
-  }
-
   function renderDiscoveryPage() {
-    // Real token detail and trading components are integrated here.
     if (selectedToken) {
       return (
         <TokenPage
           token={selectedToken}
-          onBack={goBackToDiscovery}
+          onBack={() => setSelectedToken(null)}
         />
       );
     }
@@ -733,7 +786,7 @@ export default function App() {
           <SectionTitle
             eyebrow="Launch milestones"
             title="Graduating tokens"
-            description="Tokens approaching graduation will appear here when a verified graduation data source is connected."
+            description="Tokens approaching graduation will appear here when verified graduation data is connected."
           />
 
           <div className="empty-state">
