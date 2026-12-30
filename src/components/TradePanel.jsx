@@ -315,7 +315,6 @@ export default function TradePanel({
             </div>
 
             <p className="trade-fee-note">
-              The 0.45% PumpingHub fee applies to buys only.
               Network and third-party fees are separate.
             </p>
           </div>
