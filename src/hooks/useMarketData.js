@@ -40,8 +40,13 @@ export default function useMarketData() {
   const searchRequest = useRef(0);
   const graduationRequest = useRef(0);
   const discoveryRequest = useRef(0);
+
   const discoveryInFlight = useRef(false);
   const mounted = useRef(false);
+  const graduationInitialized = useRef(false);
+
+  const latestBoostedRef = useRef([]);
+  const topBoostedRef = useRef([]);
 
   const loadGraduatingTokens = useCallback(
     async (latest = [], top = []) => {
@@ -162,7 +167,6 @@ export default function useMarketData() {
   );
 
   const loadDiscovery = useCallback(async () => {
-    // Prevent overlapping automatic refresh requests.
     if (discoveryInFlight.current) {
       return;
     }
@@ -171,7 +175,6 @@ export default function useMarketData() {
 
     const requestId = ++discoveryRequest.current;
 
-    // Show the main loading state only on initial load.
     if (!mounted.current) {
       setLoading(true);
     }
@@ -191,21 +194,30 @@ export default function useMarketData() {
 
       const [profiles, latest, top] = results;
 
-      let latestData = latestBoosted;
-      let topData = topBoosted;
-
       if (profiles.status === "fulfilled") {
-        setLatestProfiles(profiles.value);
+        setLatestProfiles(
+          Array.isArray(profiles.value)
+            ? profiles.value
+            : []
+        );
       }
 
       if (latest.status === "fulfilled") {
-        latestData = latest.value;
-        setLatestBoosted(latestData);
+        latestBoostedRef.current =
+          Array.isArray(latest.value)
+            ? latest.value
+            : [];
+
+        setLatestBoosted(latestBoostedRef.current);
       }
 
       if (top.status === "fulfilled") {
-        topData = top.value;
-        setTopBoosted(topData);
+        topBoostedRef.current =
+          Array.isArray(top.value)
+            ? top.value
+            : [];
+
+        setTopBoosted(topBoostedRef.current);
       }
 
       const successful = results.some(
@@ -221,10 +233,18 @@ export default function useMarketData() {
       mounted.current = true;
       setLoading(false);
 
-      await loadGraduatingTokens(
-        latestData,
-        topData
-      );
+      // Run the first graduation check after discovery loads.
+      if (
+        successful &&
+        !graduationInitialized.current
+      ) {
+        graduationInitialized.current = true;
+
+        await loadGraduatingTokens(
+          latestBoostedRef.current,
+          topBoostedRef.current
+        );
+      }
     } catch (err) {
       console.error("Discovery refresh error:", err);
 
@@ -233,17 +253,14 @@ export default function useMarketData() {
           err?.message ||
           "Unable to refresh token discovery data."
         );
+
         mounted.current = true;
         setLoading(false);
       }
     } finally {
       discoveryInFlight.current = false;
     }
-  }, [
-    loadGraduatingTokens,
-    latestBoosted,
-    topBoosted,
-  ]);
+  }, [loadGraduatingTokens]);
 
   const search = useCallback(async (query) => {
     const requestId = ++searchRequest.current;
@@ -294,7 +311,7 @@ export default function useMarketData() {
     return loadDiscovery();
   }, [loadDiscovery]);
 
-  // Initial load and automatic discovery refresh every 10 seconds.
+  // Initial load and discovery refresh every 10 seconds.
   useEffect(() => {
     loadDiscovery();
 
@@ -305,28 +322,28 @@ export default function useMarketData() {
     return () => {
       clearInterval(interval);
       discoveryRequest.current += 1;
+      graduationRequest.current += 1;
     };
   }, [loadDiscovery]);
 
-  // Keep graduation checks on their existing 30-second interval.
+  // Graduation checks run every 30 seconds.
   useEffect(() => {
-    if (!latestBoosted.length && !topBoosted.length) {
-      return;
-    }
-
     const interval = setInterval(() => {
+      if (!graduationInitialized.current) {
+        return;
+      }
+
       loadGraduatingTokens(
-        latestBoosted,
-        topBoosted
+        latestBoostedRef.current,
+        topBoostedRef.current
       );
     }, GRADUATION_REFRESH_INTERVAL);
 
-    return () => clearInterval(interval);
-  }, [
-    latestBoosted,
-    topBoosted,
-    loadGraduatingTokens,
-  ]);
+    return () => {
+      clearInterval(interval);
+      graduationRequest.current += 1;
+    };
+  }, [loadGraduatingTokens]);
 
   return {
     tokens,
