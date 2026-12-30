@@ -1,23 +1,29 @@
 
 const API = "https://api.dexscreener.com";
-const PUMP_API = "https://frontend-api-v3.pump.fun";
 
 async function fetchJSON(url) {
   const response = await fetch(url);
 
   if (!response.ok) {
-    throw new Error(`Market data request failed (${response.status}).`);
+    throw new Error(
+      `Market data request failed (${response.status}).`
+    );
   }
 
   return response.json();
 }
 
 function toNumberOrNull(value) {
-  if (value === null || value === undefined || value === "") {
+  if (
+    value === null ||
+    value === undefined ||
+    value === ""
+  ) {
     return null;
   }
 
   const number = Number(value);
+
   return Number.isFinite(number) ? number : null;
 }
 
@@ -46,10 +52,14 @@ function normalizePair(pair) {
     symbol: pair.baseToken?.symbol || "TOKEN",
     image: pair.info?.imageUrl || null,
     price: toNumberOrNull(pair.priceUsd),
-    marketCap: toNumberOrNull(pair.marketCap ?? pair.fdv),
+    marketCap: toNumberOrNull(
+      pair.marketCap ?? pair.fdv
+    ),
     volume: toNumberOrNull(pair.volume?.h24),
     liquidity: toNumberOrNull(pair.liquidity?.usd),
-    priceChange24h: toNumberOrNull(pair.priceChange?.h24),
+    priceChange24h: toNumberOrNull(
+      pair.priceChange?.h24
+    ),
     buys24h: toNumberOrNull(pair.txns?.h24?.buys),
     sells24h: toNumberOrNull(pair.txns?.h24?.sells),
     pairCreatedAt: pair.pairCreatedAt || null,
@@ -61,12 +71,19 @@ function selectBestPairPerMint(pairs = []) {
   const bestPairs = new Map();
 
   for (const pair of pairs) {
-    if (!pair || typeof pair.mint !== "string" || !pair.mint) {
+    if (
+      !pair ||
+      typeof pair.mint !== "string" ||
+      !pair.mint
+    ) {
       continue;
     }
 
     const existing = bestPairs.get(pair.mint);
-    const liquidity = toNumberOrNull(pair.liquidity) || 0;
+
+    const liquidity =
+      toNumberOrNull(pair.liquidity) || 0;
+
     const existingLiquidity =
       toNumberOrNull(existing?.liquidity) || 0;
 
@@ -91,31 +108,6 @@ function uniqueTokens(items = []) {
   });
 }
 
-function normalizePumpToken(item) {
-  return {
-    mint: item.mint || item.tokenAddress || null,
-    name: item.name || "Solana token",
-    symbol: item.symbol || "TOKEN",
-    image:
-      item.image_uri ||
-      item.imageUri ||
-      item.image ||
-      item.icon ||
-      null,
-    description: item.description || "",
-    url: item.twitter
-      ? item.twitter
-      : item.website || null,
-    marketCap: toNumberOrNull(
-      item.usd_market_cap ?? item.market_cap_usd
-    ),
-    status: "Pump.fun King of the Hill",
-    createdTimestamp:
-      item.created_timestamp || item.createdTimestamp || null,
-  };
-}
-
-// Secondary image lookup using DexScreener's latest token profiles.
 async function getProfileImageMap() {
   const imageMap = new Map();
 
@@ -132,7 +124,10 @@ async function getProfileImageMap() {
         profile.tokenAddress &&
         profile.icon
       ) {
-        imageMap.set(profile.tokenAddress, profile.icon);
+        imageMap.set(
+          profile.tokenAddress,
+          profile.icon
+        );
       }
     }
   } catch (error) {
@@ -165,6 +160,7 @@ async function enrichTokenProfiles(items = []) {
 
   try {
     const pairs = await getTokenPairs(uniqueMints);
+
     bestPairs = selectBestPairPerMint(pairs);
   } catch (error) {
     console.warn(
@@ -185,13 +181,14 @@ async function enrichTokenProfiles(items = []) {
 
   return validItems.map((item) => {
     const pair = bestPairs.get(item.mint);
+
     const profileImage =
       profileImages.get(item.mint) || null;
 
     const image =
       pair?.image ||
-      profileImage ||
       item.image ||
+      profileImage ||
       null;
 
     if (!pair) {
@@ -213,11 +210,9 @@ async function enrichTokenProfiles(items = []) {
     return {
       ...pair,
       ...item,
-
       name: pair.name || item.name || "Solana token",
       symbol: pair.symbol || item.symbol || "TOKEN",
       image,
-
       description: item.description || "",
       url: pair.url || item.url || null,
       pairAddress: pair.pairAddress,
@@ -245,7 +240,9 @@ export async function searchTokens(query) {
 
 export async function getTokenMarkets(mint) {
   if (!mint || typeof mint !== "string") {
-    throw new Error("A token mint address is required.");
+    throw new Error(
+      "A token mint address is required."
+    );
   }
 
   const data = await fetchJSON(
@@ -261,6 +258,7 @@ export async function getTokenMarkets(mint) {
 
 export async function getTokenMarket(mint) {
   const markets = await getTokenMarkets(mint);
+
   return markets[0] || null;
 }
 
@@ -307,7 +305,8 @@ export async function getLatestBoostedTokens() {
       image: item.icon || null,
       description: item.description || "",
       boostAmount: Number(item.amount) || 0,
-      totalBoostAmount: Number(item.totalAmount) || 0,
+      totalBoostAmount:
+        Number(item.totalAmount) || 0,
       url: item.url || null,
       status: "Latest boosted",
     }));
@@ -315,22 +314,30 @@ export async function getLatestBoostedTokens() {
   return enrichTokenProfiles(tokens);
 }
 
-// Trending source: Pump.fun King of the Hill.
-// DexScreener is still used to enrich prices and market information.
+// Trending: DexScreener's top boosted Solana tokens.
 export async function getTopBoostedTokens() {
   const data = await fetchJSON(
-    `${PUMP_API}/coins/king-of-the-hill?includeNsfw=false`
+    `${API}/token-boosts/top/v1`
   );
 
-  const pumpTokens = Array.isArray(data)
-    ? data
-    : data
-      ? [data]
-      : [];
-
-  const tokens = pumpTokens
-    .map(normalizePumpToken)
-    .filter((item) => item.mint);
+  const tokens = (Array.isArray(data) ? data : [])
+    .filter(
+      (item) =>
+        item.chainId === "solana" &&
+        item.tokenAddress
+    )
+    .map((item) => ({
+      mint: item.tokenAddress,
+      name: "Solana token",
+      symbol: "TOKEN",
+      image: item.icon || null,
+      description: item.description || "",
+      boostAmount: Number(item.amount) || 0,
+      totalBoostAmount:
+        Number(item.totalAmount) || 0,
+      url: item.url || null,
+      status: "Trending",
+    }));
 
   return enrichTokenProfiles(tokens);
 }
