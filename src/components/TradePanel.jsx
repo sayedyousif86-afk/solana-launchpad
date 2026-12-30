@@ -14,11 +14,6 @@ import useTrading from "../hooks/useTrading";
 
 const PLATFORM_FEE_BPS = 45;
 const PLATFORM_FEE_PERCENT = PLATFORM_FEE_BPS / 100;
-const PLATFORM_TREASURY =
-  "FrJz8aMQtC3NhVXghz7tsbbauTiM2ocWLb7PiwwCHhLn";
-
-// Sell fee collection is not yet safely implemented in trading.js.
-const SELL_TRADING_ENABLED = false;
 
 function formatSol(value) {
   if (!Number.isFinite(value)) return "0.000000";
@@ -33,14 +28,10 @@ function getReadableError(error) {
       message
     )
   ) {
-    return "Insufficient SOL. Add enough SOL to cover the trade, platform fee, network fees and any required account costs.";
+    return "Insufficient balance to complete this trade and cover applicable network fees.";
   }
 
-  if (
-    /user rejected|user declined|rejected the request/i.test(
-      message
-    )
-  ) {
+  if (/user rejected|user declined|rejected the request/i.test(message)) {
     return "Transaction was cancelled in your wallet.";
   }
 
@@ -87,7 +78,6 @@ export default function TradePanel({
       return 0;
     }
 
-    // Match the lamport rounding used by trading.js.
     const amountLamports = BigInt(
       Math.ceil(numericAmount * 1_000_000_000)
     );
@@ -119,14 +109,6 @@ export default function TradePanel({
 
     if (!mint) {
       setMessage("Token mint address is missing.");
-      setTradeStatus("error");
-      return;
-    }
-
-    if (!isBuy && !SELL_TRADING_ENABLED) {
-      setMessage(
-        "Sell trading is temporarily unavailable while secure collection of the platform fee is being completed."
-      );
       setTradeStatus("error");
       return;
     }
@@ -308,8 +290,7 @@ export default function TradePanel({
                   Number.isFinite(numericAmount)
                     ? numericAmount
                     : 0
-                )}{" "}
-                SOL
+                )} SOL
               </strong>
             </div>
 
@@ -329,28 +310,21 @@ export default function TradePanel({
                   Number.isFinite(estimatedTotal)
                     ? estimatedTotal
                     : 0
-                )}{" "}
-                SOL
+                )} SOL
               </strong>
             </div>
 
             <p className="trade-fee-note">
-              The platform fee is included as a separate SOL
-              transfer to the PumpingHub treasury in your buy
-              transaction. Network fees and any third-party
-              trading fees are separate.
+              The 0.45% PumpingHub fee applies to buys only.
+              Network and third-party fees are separate.
             </p>
           </div>
         )}
 
         {!isBuy && (
-          <div className="trade-message pending" role="status">
-            <AlertCircle size={17} />
-            <span>
-              Sell trading is temporarily unavailable while
-              secure, transaction-based platform fee collection
-              is being implemented.
-            </span>
+          <div className="trade-fee-note">
+            No PumpingHub platform fee on sells. Network and
+            third-party fees may still apply.
           </div>
         )}
 
@@ -397,12 +371,7 @@ export default function TradePanel({
           className={`trade-submit-button ${
             isBuy ? "buy-button" : "sell-button"
           }`}
-          disabled={
-            loading ||
-            !mint ||
-            !connected ||
-            (!isBuy && !SELL_TRADING_ENABLED)
-          }
+          disabled={loading || !mint || !connected}
         >
           {loading ? (
             <>
@@ -411,8 +380,6 @@ export default function TradePanel({
             </>
           ) : !connected ? (
             "Connect wallet to trade"
-          ) : !isBuy && !SELL_TRADING_ENABLED ? (
-            "Sell temporarily unavailable"
           ) : (
             `${isBuy ? "Buy" : "Sell"} token`
           )}
@@ -457,11 +424,10 @@ export default function TradePanel({
       )}
 
       <p className="trade-disclaimer">
-        Review every transaction in your wallet before approving
-        it. The platform fee is 0.45% on buys. Network and
-        third-party fees may apply separately. Trading involves
-        risk, and slippage may affect the final price. Never retry
-        a pending transaction until you have checked its status.
+        Review every transaction in your wallet before approving it.
+        Network and third-party fees may apply separately.
+        Trading involves risk, and slippage may affect the final price.
+        Never retry a pending transaction until you have checked its status.
       </p>
     </section>
   );
