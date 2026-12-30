@@ -2,14 +2,13 @@
 const PUMPPORTAL_LOCAL_URL = "https://pumpportal.fun/api/trade-local";
 const APP_ORIGIN = "https://solana-launchpad.sayedyousif86.workers.dev";
 
-// PumpingHub treasury wallet.
 const PLATFORM_TREASURY =
   "FrJz8aMQtC3NhVXghz7tsbbauTiM2ocWLb7PiwwCHhLn";
 
 // Platform fees.
 const PLATFORM_CREATION_FEE_USD = 1;
 const PLATFORM_BUY_FEE_BPS = 45;
-const PLATFORM_SELL_FEE_BPS = 45;
+const PLATFORM_SELL_FEE_BPS = 0;
 
 const PLATFORM_TRADING_FEE_PERCENT = 0.45;
 
@@ -66,7 +65,9 @@ function encodeBase64(buffer) {
   let binary = "";
 
   for (let i = 0; i < bytes.length; i += 0x8000) {
-    binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+    binary += String.fromCharCode(
+      ...bytes.subarray(i, i + 0x8000)
+    );
   }
 
   return btoa(binary);
@@ -80,7 +81,9 @@ function getTradingFee(action) {
     feeBps: isBuy
       ? PLATFORM_BUY_FEE_BPS
       : PLATFORM_SELL_FEE_BPS,
-    feePercent: PLATFORM_TRADING_FEE_PERCENT,
+    feePercent: isBuy
+      ? PLATFORM_TRADING_FEE_PERCENT
+      : 0,
     treasury: PLATFORM_TREASURY,
     currency: "SOL",
     collection: "frontend_transaction",
@@ -127,6 +130,57 @@ async function getCreationFeeQuote() {
     treasury: PLATFORM_TREASURY,
     quotedAt: new Date().toISOString(),
   };
+}
+
+// Fetch Pump.fun King of the Hill through the Worker.
+async function getKingOfTheHill(headers) {
+  try {
+    const response = await fetch(
+      "https://frontend-api-v3.pump.fun/coins/king-of-the-hill?includeNsfw=false",
+      {
+        method: "GET",
+        headers: {
+          "Accept": "application/json",
+        },
+        signal: AbortSignal.timeout(10000),
+      }
+    );
+
+    if (!response.ok) {
+      console.error(
+        "Pump.fun King of the Hill error:",
+        response.status
+      );
+
+      return json({
+        success: false,
+        error: "Pump.fun discovery feed is unavailable.",
+        upstreamStatus: response.status,
+      }, 502, headers);
+    }
+
+    const data = await response.json();
+
+    return json({
+      success: true,
+      tokens: Array.isArray(data)
+        ? data
+        : data
+          ? [data]
+          : [],
+    }, 200, headers);
+
+  } catch (error) {
+    console.error(
+      "King of the Hill request failed:",
+      error
+    );
+
+    return json({
+      success: false,
+      error: "Unable to retrieve Pump.fun trending tokens.",
+    }, 502, headers);
+  }
 }
 
 async function readJson(request) {
@@ -712,7 +766,7 @@ async function buildTrade(request, headers) {
       transaction: encodeBase64(transaction),
 
       // Frontend must add the fee transfer to the same signed transaction.
-      // For sells, calculate this from actual SOL proceeds.
+      // PumpingHub charges only on buys.
       tradeFee: getTradingFee(body.action),
     }, 200, headers);
   } catch (error) {
@@ -760,10 +814,15 @@ export default {
       });
     }
 
+    // Pump.fun King of the Hill proxy.
     if (
       request.method === "GET" &&
-      url.pathname === "/api/health"
+      url.pathname === "/api/trending/king-of-the-hill"
     ) {
+      return getKingOfTheHill(headers);
+    }
+
+    if (request.method === "GET" && url.pathname === "/api/health") {
       return json({
         status: "ok",
         service: "PumpingHub API",
@@ -782,7 +841,7 @@ export default {
           },
           sell: {
             feeBps: PLATFORM_SELL_FEE_BPS,
-            feePercent: PLATFORM_TRADING_FEE_PERCENT,
+            feePercent: 0,
           },
           treasury: PLATFORM_TREASURY,
         },
